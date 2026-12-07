@@ -19,6 +19,7 @@ const MENU = [
     items: [
       { label: "Employees", href: "/employees" },
       { label: "Attendance", href: "/attendance" },
+      { label: "Salaries", href: "/salaries" },
     ],
   },
   {
@@ -41,6 +42,16 @@ const MENU = [
     items: [
       { label: "Employee Attendance", href: "/reports/employee-attendance" },
       { label: "Income Report", href: "/reports/income-report" },
+    ],
+  },
+  {
+    kind: "menu",
+    id: "settings",
+    label: "Settings",
+    icon: "M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z",
+    items: [
+      { label: "Attendance & Salary Policy", href: "/settings/attendance-salary-policy" },
+      { label: "Holidays", href: "/settings/holidays" },
     ],
   },
 ];
@@ -75,6 +86,11 @@ const PAGE_META = [
     test: (path) => path === "/attendance",
     title: "Attendance",
     subtitle: "Pick a date, mark people in bulk, then save or update a row",
+  },
+  {
+    test: (path) => path === "/salaries",
+    title: "Salaries",
+    subtitle: "Monthly salary payments for employees",
   },
   {
     test: (path) => path.startsWith("/income/"),
@@ -121,6 +137,16 @@ const PAGE_META = [
     title: "Income report",
     subtitle: "Income totals and breakdowns",
   },
+  {
+    test: (path) => path === "/settings/attendance-salary-policy",
+    title: "Attendance & Salary Policy",
+    subtitle: "How attendance is counted and how salary is paid",
+  },
+  {
+    test: (path) => path === "/settings/holidays",
+    title: "Holidays",
+    subtitle: "Paid and unpaid holidays",
+  },
 ];
 
 function pathMatches(pathname, href) {
@@ -146,7 +172,8 @@ export default function MainLayout({ children }) {
     pathname === "/expenses" ||
     pathname === "/budget" ||
     pathname === "/reports/employee-attendance" ||
-    pathname === "/reports/income-report";
+    pathname === "/reports/income-report" ||
+    pathname === "/salaries";
 
   function toggleMenu(id) {
     setOpenMenus((prev) => {

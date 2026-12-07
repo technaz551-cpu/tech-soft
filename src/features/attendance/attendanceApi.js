@@ -29,9 +29,21 @@ const attendanceApi = api.injectEndpoints({
       }),
       invalidatesTags: ["Attendance"],
     }),
+    reviewAttendance: build.mutation({
+      query: ({ id, dutyApproval }) => ({
+        url: `attendance/${id}`,
+        method: "PATCH",
+        body: { dutyApproval },
+      }),
+      invalidatesTags: ["Attendance"],
+    }),
   }),
-  overrideExisting: false,
+  overrideExisting: true,
 });
 
-export const { useGetAttendanceQuery, useSaveAttendanceMutation, useDeleteAttendanceMutation } =
-  attendanceApi;
+export const {
+  useGetAttendanceQuery,
+  useSaveAttendanceMutation,
+  useDeleteAttendanceMutation,
+  useReviewAttendanceMutation,
+} = attendanceApi;

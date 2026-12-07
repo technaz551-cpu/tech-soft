@@ -3,8 +3,11 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import ConfirmDialog from "@/components/ConfirmDialog";
-import { useDeleteAttendanceMutation, useGetAttendanceQuery, useSaveAttendanceMutation } from "@/features/attendance/attendanceApi";
+import { useDeleteAttendanceMutation, useGetAttendanceQuery, useReviewAttendanceMutation, useSaveAttendanceMutation } from "@/features/attendance/attendanceApi";
+import DutyReview from "@/features/attendance/DutyReview";
+import { calendarKind, displayAttendance } from "@/features/attendance/display";
 import { useGetEmployeesQuery } from "@/features/employees/employeesApi";
+import { useGetHolidaysQuery } from "@/features/holidays/holidaysApi";
 import { apiErrorMessage, formatDisplayDate, localDateKey } from "@/lib/format";
 
 const EMPTY_LIST = [];
@@ -61,10 +64,12 @@ export default function AttendancePage() {
     isError: attendanceFailed,
     error: attendanceError,
   } = useGetAttendanceQuery({ date });
+  const { data: holidays = EMPTY_LIST } = useGetHolidaysQuery();
   const employees = employeeData ?? EMPTY_LIST;
   const records = attendance?.records ?? EMPTY_LIST;
   const [saveAttendance, { isLoading: saving }] = useSaveAttendanceMutation();
   const [deleteAttendance, { isLoading: deleting }] = useDeleteAttendanceMutation();
+  const [reviewAttendance, { isLoading: reviewing }] = useReviewAttendanceMutation();
   const [draft, setDraft] = useState({});
   const [selected, setSelected] = useState({});
   const [message, setMessage] = useState("");
@@ -73,10 +78,13 @@ export default function AttendancePage() {
   const [pendingDelete, setPendingDelete] = useState(null);
   const [deleteError, setDeleteError] = useState("");
 
+  const day = calendarKind(date, holidays);
+  const offDay = day.kind !== "work";
   const draftKey = JSON.stringify(
     employees.map((employee) => {
       const record = records.find((item) => item.employeeId === employee.id);
-      return [employee.id, record?.status || "", record?.note || ""];
+      const status = offDay && record?.status === "absent" ? "" : record?.status || "";
+      return [employee.id, status, record?.note || ""];
     }),
   );
 
@@ -151,6 +159,7 @@ export default function AttendancePage() {
   const dirty = employees.some((employee) => isChanged(employee.id));
 
   function setStatus(id, status) {
+    if (offDay && status === "absent") return;
     setDraft((current) => ({
       ...current,
       [id]: { ...entryFor(id), ...current[id], status },
@@ -165,6 +174,7 @@ export default function AttendancePage() {
   }
 
   function applyStatus(ids, status) {
+    if (offDay && status === "absent") return;
     setDraft((current) => {
       const next = { ...current };
       for (const id of ids) {
@@ -221,6 +231,19 @@ export default function AttendancePage() {
       return;
     }
     await persist([toEntry(employee)], `${employee.fullName} updated.`);
+  }
+
+  async function reviewDuty(id, dutyApproval) {
+    setError("");
+    setMessage("");
+    try {
+      await reviewAttendance({ id, dutyApproval }).unwrap();
+      setMessage(dutyApproval === "approved" ? "Extra duty approved." : "Extra duty rejected.");
+      return true;
+    } catch (reviewError) {
+      setError(apiErrorMessage(reviewError, "Could not update approval"));
+      return false;
+    }
   }
 
   async function confirmDelete() {
@@ -333,6 +356,11 @@ export default function AttendancePage() {
                       Today
                     </span>
                   ) : null}
+                  {offDay ? (
+                    <span className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">
+                      {day.kind === "holiday" ? day.holiday.name || "Holiday" : "Weekly Off"}
+                    </span>
+                  ) : null}
                 </span>
               </label>
             </div>
@@ -342,8 +370,9 @@ export default function AttendancePage() {
             <button
               key={`all-${status}`}
               type="button"
+              disabled={offDay && status === "absent"}
               onClick={() => applyStatus(employees.map((employee) => employee.id), status)}
-              className={`rounded-lg px-3 py-2 text-sm font-medium ${STATUS_META[status].solid}`}
+              className={`rounded-lg px-3 py-2 text-sm font-medium disabled:opacity-50 ${STATUS_META[status].solid}`}
             >
               Mark all {STATUS_META[status].label.toLowerCase()}
             </button>
@@ -352,7 +381,7 @@ export default function AttendancePage() {
             <button
               key={`selected-${status}`}
               type="button"
-              disabled={selectedIds.length === 0}
+              disabled={selectedIds.length === 0 || (offDay && status === "absent")}
               onClick={() => applyStatus(selectedIds, status)}
               className={`rounded-lg border bg-card px-3 py-2 text-sm font-medium disabled:opacity-50 ${STATUS_META[status].soft}`}
             >
@@ -397,7 +426,7 @@ export default function AttendancePage() {
         ) : null}
         {visible.length > 0 ? (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[860px] text-left text-sm">
+            <table className="w-full min-w-[980px] text-left text-sm">
               <thead className="bg-sidebar text-xs tracking-wide text-muted uppercase">
                 <tr>
                   <th className="px-4 py-3">
@@ -411,6 +440,7 @@ export default function AttendancePage() {
                   <th className="px-4 py-3 font-semibold">Employee</th>
                   <th className="px-4 py-3 font-semibold">Status</th>
                   <th className="px-4 py-3 font-semibold">Note</th>
+                  <th className="px-4 py-3 font-semibold">Approval</th>
                   <th className="px-4 py-3 font-semibold">Actions</th>
                 </tr>
               </thead>
@@ -448,13 +478,15 @@ export default function AttendancePage() {
                           className={`rounded-lg border px-3 py-2 outline-none focus:ring-2 focus:ring-primary ${
                             current.status
                               ? STATUS_META[current.status].soft
-                              : "border-theme-border bg-card text-foreground"
+                              : offDay
+                                ? "border-primary/30 bg-primary/10 text-primary"
+                                : "border-theme-border bg-card text-foreground"
                           }`}
                         >
-                          <option value="">Not marked</option>
-                          {STATUSES.map((status) => (
+                          <option value="">{displayAttendance("", date, holidays)?.label || "Not marked"}</option>
+                          {STATUSES.filter((status) => !(offDay && status === "absent")).map((status) => (
                             <option key={status} value={status}>
-                              {STATUS_META[status].label}
+                              {displayAttendance(status, date, holidays)?.label || STATUS_META[status].label}
                             </option>
                           ))}
                         </select>
@@ -470,16 +502,25 @@ export default function AttendancePage() {
                         />
                       </td>
                       <td className="px-4 py-3">
+                        {saved ? (
+                          <DutyReview record={saved} holidays={holidays} onReview={reviewDuty} busy={reviewing} />
+                        ) : (
+                          <span className="text-muted">—</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
                         <div className="flex items-center gap-2">
                           {saved ? (
                             <button
                               type="button"
                               onClick={() =>
                                 setViewing({
+                                  id: saved.id,
                                   name: employee.fullName,
                                   date: saved.date,
                                   status: saved.status,
                                   note: saved.note,
+                                  dutyApproval: saved.dutyApproval,
                                 })
                               }
                               className="rounded-lg border border-theme-border bg-card px-3 py-1.5 text-xs font-medium text-primary"
@@ -579,8 +620,22 @@ export default function AttendancePage() {
               </div>
               <div>
                 <dt className="text-xs font-semibold tracking-wide text-muted uppercase">Status</dt>
-                <dd className={`mt-1 text-sm font-medium ${STATUS_META[viewing.status]?.text || "text-foreground"}`}>
-                  {STATUS_META[viewing.status]?.label || "—"}
+                <dd className={`mt-1 text-sm font-medium ${displayAttendance(viewing.status, viewing.date, holidays)?.tone || STATUS_META[viewing.status]?.text || "text-foreground"}`}>
+                  {displayAttendance(viewing.status, viewing.date, holidays)?.label || STATUS_META[viewing.status]?.label || "—"}
+                </dd>
+              </div>
+              <div className="sm:col-span-2">
+                <dt className="text-xs font-semibold tracking-wide text-muted uppercase">Approval</dt>
+                <dd className="mt-2">
+                  <DutyReview
+                    record={viewing}
+                    holidays={holidays}
+                    onReview={async (id, dutyApproval) => {
+                      const saved = await reviewDuty(id, dutyApproval);
+                      if (saved) setViewing((current) => (current ? { ...current, dutyApproval } : current));
+                    }}
+                    busy={reviewing}
+                  />
                 </dd>
               </div>
               <div className="sm:col-span-2">

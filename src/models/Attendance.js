@@ -13,6 +13,10 @@ const attendanceSchema = new mongoose.Schema(
     date: { type: String, required: true },
     status: { type: String, enum: ATTENDANCE_STATUSES, required: true },
     note: { type: String, default: "", trim: true, maxlength: MAX_NOTE_LENGTH },
+    dutyApproval: {
+      type: String,
+      enum: ["pending", "approved", "rejected"],
+    },
   },
   { timestamps: true },
 );
@@ -33,6 +37,7 @@ export function serializeAttendance(doc) {
     date: record.date,
     status: record.status,
     note: record.note || "",
+    dutyApproval: record.dutyApproval || "",
   };
 }
 

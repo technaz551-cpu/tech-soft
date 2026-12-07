@@ -3,6 +3,8 @@ import mongoose from "mongoose";
 import connectDB from "@/lib/db";
 import { errorResponse, requireAdmin } from "@/lib/apiAuth";
 import { Attendance, serializeAttendance } from "@/models/Attendance";
+import { Holiday } from "@/models/Holiday";
+import { isSundayKey } from "@/features/attendance/sunday";
 
 function invalidId() {
   return NextResponse.json(
@@ -25,6 +27,49 @@ export async function GET(_request, { params }) {
     return NextResponse.json(serializeAttendance(record));
   } catch (error) {
     return errorResponse(error, "Could not load attendance");
+  }
+}
+
+export async function PATCH(request, { params }) {
+  const denied = await requireAdmin();
+  if (denied) return denied;
+
+  try {
+    const { id } = await params;
+    if (!mongoose.Types.ObjectId.isValid(id)) return invalidId();
+
+    const body = await request.json();
+    const dutyApproval = String(body?.dutyApproval || "");
+    if (dutyApproval !== "approved" && dutyApproval !== "rejected") {
+      return NextResponse.json(
+        { ok: false, error: "Approval must be approved or rejected" },
+        { status: 400 },
+      );
+    }
+
+    await connectDB();
+    const record = await Attendance.findById(id);
+    if (!record) return invalidId();
+    if (record.status !== "present") {
+      return NextResponse.json(
+        { ok: false, error: "Only present extra-duty attendance can be reviewed" },
+        { status: 400 },
+      );
+    }
+    const sunday = isSundayKey(record.date);
+    const holiday = sunday ? null : await Holiday.findOne({ date: record.date }).select("_id").lean();
+    if (!sunday && !holiday) {
+      return NextResponse.json(
+        { ok: false, error: "Only holiday or weekly off duty can be reviewed" },
+        { status: 400 },
+      );
+    }
+
+    record.dutyApproval = dutyApproval;
+    await record.save();
+    return NextResponse.json(serializeAttendance(record));
+  } catch (error) {
+    return errorResponse(error, "Could not update approval");
   }
 }
 

@@ -9,6 +9,8 @@ import {
   serializeAttendance,
 } from "@/models/Attendance";
 import { Employee } from "@/models/Employee";
+import { Holiday } from "@/models/Holiday";
+import { isSundayKey } from "@/features/attendance/sunday";
 
 export async function GET(request) {
   const denied = await requireAdmin();
@@ -85,18 +87,31 @@ export async function PUT(request) {
     }
 
     const operations = [];
+    const presentIds = [];
     for (const entry of entries) {
       const { employeeId, status, note } = parseAttendanceEntry(entry);
+      const update = { $set: { employee: employeeId, date, status, note } };
+      if (status !== "present") update.$unset = { dutyApproval: "" };
+      else presentIds.push(employeeId);
       operations.push({
         updateOne: {
           filter: { employee: employeeId, date },
-          update: { $set: { employee: employeeId, date, status, note } },
+          update,
           upsert: true,
         },
       });
     }
 
     await connectDB();
+    const sunday = isSundayKey(date);
+    const holiday = sunday ? null : await Holiday.findOne({ date }).select("_id").lean();
+    const offDay = sunday || Boolean(holiday);
+    if (offDay && entries.some((entry) => String(entry?.status || "") === "absent")) {
+      return NextResponse.json(
+        { ok: false, error: "This day is a weekly off or holiday and cannot be marked absent" },
+        { status: 400 },
+      );
+    }
     const ids = operations.map((item) => item.updateOne.filter.employee);
     const found = await Employee.countDocuments({ _id: { $in: ids } });
     if (found !== new Set(ids.map(String)).size) {
@@ -107,6 +122,17 @@ export async function PUT(request) {
     }
 
     await Attendance.bulkWrite(operations);
+    if (offDay && presentIds.length > 0) {
+      await Attendance.updateMany(
+        {
+          date,
+          employee: { $in: presentIds },
+          status: "present",
+          $or: [{ dutyApproval: { $exists: false } }, { dutyApproval: null }],
+        },
+        { $set: { dutyApproval: "pending" } },
+      );
+    }
     const records = await Attendance.find({ date }).sort({ date: -1 });
     return NextResponse.json({
       date,

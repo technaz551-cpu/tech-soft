@@ -8,6 +8,7 @@ export default function ConfirmDialog({
   error = "",
   pending = false,
   confirmLabel = "Delete",
+  pendingLabel = "Deleting…",
   onCancel,
   onConfirm,
 }) {
@@ -58,7 +59,7 @@ export default function ConfirmDialog({
             disabled={pending}
             className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white transition hover:bg-primary-hover disabled:opacity-60"
           >
-            {pending ? "Deleting…" : confirmLabel}
+            {pending ? pendingLabel : confirmLabel}
           </button>
         </div>
       </div>

@@ -2,14 +2,23 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useGetAttendanceQuery } from "@/features/attendance/attendanceApi";
+import DutyReview from "@/features/attendance/DutyReview";
+import { countedStatus, displayAttendance, offDatesInMonth } from "@/features/attendance/display";
+import { useGetHolidaysQuery } from "@/features/holidays/holidaysApi";
 import {
   useDeleteEmployeeMutation,
   useGetEmployeeQuery,
 } from "@/features/employees/employeesApi";
+import { monthName, previousPeriod } from "@/features/salaries/calculate";
+import { useGetSalariesQuery } from "@/features/salaries/salariesApi";
 import ConfirmDialog from "@/components/ConfirmDialog";
-import { apiErrorMessage, formatDisplayDate } from "@/lib/format";
+import { apiErrorMessage, formatDisplayDate, localDateKey } from "@/lib/format";
+
+const PAGE_SIZES = [5, 10, 15, 25];
+const selectClassName =
+  "h-9 rounded-md border border-theme-border bg-card px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-primary";
 
 const ATTENDANCE_META = [
   { status: "present", label: "Present", tone: "text-success", pill: "bg-success/10 text-success" },
@@ -29,9 +38,29 @@ export default function EmployeeDetailPage() {
     { employeeId: id },
     { skip: !id },
   );
+  const { data: salaries, isLoading: loadingSalaries } = useGetSalariesQuery(undefined, {
+    skip: !id,
+  });
+  const { data: holidays = [], isLoading: loadingHolidays } = useGetHolidaysQuery();
   const [deleteEmployee, { isLoading: deleting }] = useDeleteEmployeeMutation();
   const [deleteError, setDeleteError] = useState("");
   const [confirming, setConfirming] = useState(false);
+  const today = localDateKey();
+  const [monthKey, setMonthKey] = useState(today.slice(0, 7));
+  const [attendancePageSize, setAttendancePageSize] = useState(5);
+  const [attendancePage, setAttendancePage] = useState(1);
+  const [salaryPageSize, setSalaryPageSize] = useState(5);
+  const [salaryPage, setSalaryPage] = useState(1);
+  const monthOptions = useMemo(
+    () => monthChoices(
+      attendance?.records || [],
+      (salaries || []).filter((record) => record.employeeId === id),
+      today.slice(0, 7),
+      holidays,
+      today,
+    ),
+    [attendance, salaries, id, today, holidays],
+  );
 
   async function confirmDelete() {
     if (!employee) return;
@@ -63,13 +92,34 @@ export default function EmployeeDetailPage() {
   }
 
   const history = attendance?.records || [];
-  const recent = history.slice(0, 14);
+  const salaryHistory = (salaries || []).filter((record) => record.employeeId === id);
+  const [attendanceYear, attendanceMonth] = monthKey.split("-");
+  const payKey = nextMonthKey(attendanceYear, attendanceMonth);
+  const payYear = payKey.slice(0, 4);
+  const payMonth = payKey.slice(5, 7);
+  const savedMonthAttendance = history.filter((record) => String(record.date || "").startsWith(monthKey));
+  const monthAttendance = attendanceHistory(savedMonthAttendance, monthKey, holidays, employee.joiningDate, today);
   const counts = Object.fromEntries(
     ATTENDANCE_META.map((item) => [
       item.status,
-      history.filter((record) => record.status === item.status).length,
+      monthAttendance.filter((record) => countedStatus(record.status, record.date, holidays) === item.status).length,
     ]),
   );
+  const salaryRows = [...salaryHistory].sort((left, right) =>
+    `${right.year}${right.month}`.localeCompare(`${left.year}${left.month}`),
+  );
+  const salaryRecord =
+    salaryRows.find((record) => record.year === payYear && record.month === payMonth) || null;
+  const attendancePageCount = Math.max(1, Math.ceil(monthAttendance.length / attendancePageSize));
+  const attendancePageNumber = Math.min(attendancePage, attendancePageCount);
+  const attendanceStart = monthAttendance.length === 0 ? 0 : (attendancePageNumber - 1) * attendancePageSize;
+  const attendanceRows = monthAttendance.slice(attendanceStart, attendanceStart + attendancePageSize);
+  const salaryPageCount = Math.max(1, Math.ceil(salaryRows.length / salaryPageSize));
+  const salaryPageNumber = Math.min(salaryPage, salaryPageCount);
+  const salaryStart = salaryRows.length === 0 ? 0 : (salaryPageNumber - 1) * salaryPageSize;
+  const salaryPageRows = salaryRows.slice(salaryStart, salaryStart + salaryPageSize);
+  const attendanceLabel = `${monthName(attendanceMonth)} ${attendanceYear}`;
+  const salaryLabel = payKey ? `${monthName(payMonth)} ${payYear}` : "the next month";
 
   return (
     <div className="flex flex-col gap-4">
@@ -116,26 +166,6 @@ export default function EmployeeDetailPage() {
         </div>
       </section>
 
-      <section className="flex flex-col gap-3">
-        <div>
-          <h3 className="text-lg font-semibold text-foreground">Attendance summary</h3>
-          <p className="text-sm text-muted">Marked days for this employee.</p>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          {ATTENDANCE_META.map((item) => (
-            <article
-              key={item.status}
-              className="rounded-xl border border-theme-border bg-card px-4 py-3 shadow-sm"
-            >
-              <p className="text-xs font-semibold tracking-wide text-muted uppercase">{item.label}</p>
-              <p className={`mt-1 text-2xl font-semibold ${item.tone}`}>
-                {loadingAttendance ? "—" : counts[item.status]}
-              </p>
-            </article>
-          ))}
-        </div>
-      </section>
-
       {deleteError ? (
         <p className="text-sm text-absent" role="alert">
           {deleteError}
@@ -170,47 +200,284 @@ export default function EmployeeDetailPage() {
         </InfoCard>
       </div>
 
-      <section className="overflow-hidden rounded-xl border border-theme-border bg-card shadow-sm">
-        <div className="border-b border-theme-border px-6 py-4">
-          <h3 className="text-lg font-semibold text-foreground">Recent attendance</h3>
-          <p className="text-sm text-muted">Latest marked days for this employee.</p>
+      <section className="flex flex-col gap-3 rounded-xl border border-theme-border bg-card px-6 py-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h3 className="text-lg font-semibold text-foreground">Attendance and salary</h3>
+          <p className="text-sm text-muted">
+            {attendanceLabel} attendance is paid in {salaryLabel}.
+          </p>
         </div>
-        {loadingAttendance ? <p className="p-6 text-sm text-muted">Loading attendance…</p> : null}
-        {!loadingAttendance && recent.length === 0 ? (
-          <p className="p-6 text-sm text-muted">No attendance marked yet.</p>
-        ) : null}
-        {recent.length > 0 ? (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[560px] text-left text-sm">
-              <thead className="text-xs tracking-wide text-muted uppercase">
-                <tr className="border-b border-theme-border">
-                  <th className="px-6 py-3 font-semibold">Date</th>
-                  <th className="px-6 py-3 font-semibold">Status</th>
-                  <th className="px-6 py-3 font-semibold">Note</th>
-                </tr>
-              </thead>
-              <tbody>
-                {recent.map((record) => {
-                  const meta = ATTENDANCE_META.find((item) => item.status === record.status);
-                  return (
-                    <tr key={record.id} className="border-b border-theme-border last:border-b-0">
-                      <td className="px-6 py-3 text-foreground">{formatDisplayDate(record.date)}</td>
-                      <td className="px-6 py-3">
-                        <span
-                          className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${
-                            meta?.pill || "bg-sidebar text-muted"
-                          }`}
-                        >
-                          {meta?.label || record.status}
-                        </span>
-                      </td>
-                      <td className="px-6 py-3 text-muted">{record.note || "—"}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+        <label className="flex items-center gap-2 text-sm text-muted">
+          Month
+          <select
+            value={monthKey}
+            onChange={(event) => {
+              const nextKey = event.target.value;
+              const pay = nextMonthKey(nextKey.slice(0, 4), nextKey.slice(5, 7));
+              const index = salaryRows.findIndex(
+                (record) => record.year === pay.slice(0, 4) && record.month === pay.slice(5, 7),
+              );
+              setMonthKey(nextKey);
+              setAttendancePage(1);
+              setSalaryPage(index < 0 ? 1 : Math.floor(index / salaryPageSize) + 1);
+            }}
+            aria-label="Attendance month"
+            className="h-9 rounded-md border border-theme-border bg-card px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-primary"
+          >
+            {monthOptions.map((key) => (
+              <option key={key} value={key}>
+                {monthName(key.slice(5, 7))} {key.slice(0, 4)}
+              </option>
+            ))}
+          </select>
+        </label>
+      </section>
+
+      <section className="overflow-hidden rounded-xl border border-theme-border bg-card shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <CalendarIcon />
+            </span>
+            <h3 className="text-lg font-semibold text-foreground">Attendance</h3>
           </div>
+          <p className="text-sm font-medium text-muted">{attendanceLabel}</p>
+        </div>
+        <div className="grid gap-3 px-5 pb-5 sm:grid-cols-2 xl:grid-cols-4">
+          <SummaryTile
+            label="Present"
+            value={loadingAttendance || loadingHolidays ? "—" : counts.present}
+            cardClass="border-primary/15 bg-primary/5"
+            iconClass="bg-primary"
+            icon={<CheckIcon />}
+          />
+          <SummaryTile
+            label="Absent"
+            value={loadingAttendance || loadingHolidays ? "—" : counts.absent}
+            cardClass="border-red-100 bg-red-50"
+            iconClass="bg-absent"
+            icon={<CrossIcon />}
+          />
+          <SummaryTile
+            label="Leave"
+            value={loadingAttendance || loadingHolidays ? "—" : counts.leave}
+            cardClass="border-emerald-100 bg-emerald-50"
+            iconClass="bg-success"
+            icon={<PlaneIcon />}
+          />
+          <SummaryTile
+            label="Half Day"
+            value={loadingAttendance || loadingHolidays ? "—" : counts["half-day"]}
+            cardClass="border-amber-100 bg-amber-50"
+            iconClass="bg-amber-500"
+            icon={<ClockIcon />}
+          />
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-[#F5F3FF] px-5 py-3">
+          <h4 className="text-sm font-semibold text-foreground">Attendance Days</h4>
+          <EntriesSelect
+            pageSize={attendancePageSize}
+            label="Attendance entries per page"
+            onChange={(size) => {
+              setAttendancePageSize(size);
+              setAttendancePage(1);
+            }}
+          />
+        </div>
+        {loadingAttendance || loadingHolidays ? <p className="px-5 py-6 text-sm text-muted">Loading attendance…</p> : null}
+        {!loadingAttendance && !loadingHolidays && monthAttendance.length === 0 ? (
+          <p className="px-5 py-6 text-sm text-muted">No attendance marked for {attendanceLabel}.</p>
+        ) : null}
+        {!loadingHolidays && monthAttendance.length > 0 ? (
+          <table className="w-full text-left text-sm">
+            <thead className="bg-[#F5F3FF] text-sm text-muted">
+              <tr className="border-y border-theme-border">
+                <th className="px-5 py-3 font-semibold">Date</th>
+                <th className="px-5 py-3 font-semibold">Status</th>
+                <th className="px-5 py-3 font-semibold">Approval</th>
+                <th className="px-5 py-3 font-semibold">Note</th>
+              </tr>
+            </thead>
+            <tbody>
+              {attendanceRows.map((record) => {
+                const display = displayAttendance(record.status, record.date, holidays);
+                const meta = ATTENDANCE_META.find((item) => item.status === record.status);
+                return (
+                  <tr key={record.id} className="border-b border-theme-border last:border-b-0">
+                    <td className="whitespace-nowrap px-5 py-3 text-foreground">{formatDisplayDate(record.date)}</td>
+                    <td className="px-5 py-3">
+                      <span
+                        className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium ${
+                          display?.pill || meta?.pill || "bg-sidebar text-muted"
+                        }`}
+                      >
+                        {display?.label || meta?.label || record.status}
+                      </span>
+                    </td>
+                    <td className="px-5 py-3">
+                      <DutyReview record={record} holidays={holidays} readOnly />
+                    </td>
+                    <td className="px-5 py-3 text-muted">{record.note || "—"}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        ) : null}
+        {!loadingAttendance && !loadingHolidays ? (
+          <TablePager
+            page={attendancePageNumber}
+            pageCount={attendancePageCount}
+            total={monthAttendance.length}
+            pageSize={attendancePageSize}
+            noun="days"
+            onPage={setAttendancePage}
+          />
+        ) : null}
+      </section>
+
+      <section className="overflow-hidden rounded-xl border border-theme-border bg-card shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <WalletIcon />
+            </span>
+            <h3 className="text-lg font-semibold text-foreground">Salary</h3>
+          </div>
+          <p className="text-sm text-muted">
+            Based on {attendanceLabel} attendance, paid in {salaryLabel}
+          </p>
+        </div>
+        <div className="grid gap-3 px-5 pb-5 sm:grid-cols-2 xl:grid-cols-5">
+          <SummaryTile
+            label="Amount"
+            value={loadingSalaries ? "—" : salaryMoney(salaryRecord?.amount)}
+            cardClass="border-primary/15 bg-primary/5"
+            iconClass="bg-primary"
+            icon={<BagIcon />}
+          />
+          <SummaryTile
+            label="Extra"
+            value={loadingSalaries ? "—" : salaryMoney(salaryRecord?.extra)}
+            cardClass="border-emerald-100 bg-emerald-50"
+            iconClass="bg-success"
+            icon={<PlusIcon />}
+          />
+          <SummaryTile
+            label="Deduction"
+            value={loadingSalaries ? "—" : salaryMoney(salaryRecord?.deduction)}
+            cardClass="border-red-100 bg-red-50"
+            iconClass="bg-absent"
+            icon={<MinusIcon />}
+          />
+          <SummaryTile
+            label="Net Salary"
+            value={loadingSalaries ? "—" : salaryMoney(salaryRecord?.net)}
+            cardClass="border-primary/15 bg-primary/5"
+            iconClass="bg-primary"
+            icon={<CalcIcon />}
+          />
+          <SummaryTile
+            label="Status"
+            value={loadingSalaries ? "—" : salaryStatusLabel(salaryRecord)}
+            cardClass={salaryRecord?.status === "paid" ? "border-emerald-100 bg-emerald-50" : "border-amber-100 bg-amber-50"}
+            iconClass={salaryRecord?.status === "paid" ? "bg-success" : "bg-amber-500"}
+            icon={<CheckIcon />}
+          />
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-[#F5F3FF] px-5 py-3">
+          <h4 className="text-sm font-semibold text-foreground">Salary History</h4>
+          <EntriesSelect
+            pageSize={salaryPageSize}
+            label="Salary entries per page"
+            onChange={(size) => {
+              const index = salaryRows.findIndex((record) => record.year === payYear && record.month === payMonth);
+              setSalaryPageSize(size);
+              setSalaryPage(index < 0 ? 1 : Math.floor(index / size) + 1);
+            }}
+          />
+        </div>
+        {loadingSalaries ? <p className="px-5 py-6 text-sm text-muted">Loading salaries…</p> : null}
+        {!loadingSalaries && salaryRows.length === 0 ? (
+          <p className="px-5 py-6 text-sm text-muted">No salary records yet.</p>
+        ) : null}
+        {salaryRows.length > 0 ? (
+          <table className="w-full table-fixed text-left text-sm">
+            <thead className="bg-[#F5F3FF] text-muted">
+              <tr className="border-y border-theme-border">
+                <th className="w-[12%] px-3 py-3 font-semibold">Salary Month</th>
+                <th className="w-[6%] px-2 py-3 text-center font-semibold">Present</th>
+                <th className="w-[6%] px-2 py-3 text-center font-semibold">Absent</th>
+                <th className="w-[6%] px-2 py-3 text-center font-semibold">Leave</th>
+                <th className="w-[7%] px-2 py-3 text-center font-semibold">Half Day</th>
+                <th className="w-[11%] px-2 py-3 font-semibold">Amount</th>
+                <th className="w-[10%] px-2 py-3 font-semibold">Extra</th>
+                <th className="w-[11%] px-2 py-3 font-semibold">Deduction</th>
+                <th className="w-[10%] px-2 py-3 font-semibold">Net</th>
+                <th className="w-[8%] px-2 py-3 font-semibold">Status</th>
+                <th className="w-[13%] whitespace-nowrap px-2 py-3 font-semibold">Payment Date</th>
+              </tr>
+            </thead>
+            <tbody>
+              {salaryPageRows.map((record) => {
+                const selected = record.year === payYear && record.month === payMonth;
+                const worked = salaryAttendanceLabel(record);
+                return (
+                  <tr
+                    key={record.id}
+                    className={selected ? "border-b border-theme-border bg-[#F5F3FF] last:border-b-0" : "border-b border-theme-border last:border-b-0"}
+                  >
+                    <td className="px-3 py-3">
+                      <p className="font-medium text-foreground">
+                        {monthName(record.month)} {record.year}
+                      </p>
+                      {worked ? <p className="text-xs text-muted">Attendance: {worked}</p> : null}
+                      {record.note ? (
+                        <p className="truncate text-xs text-muted" title={record.note}>
+                          {record.note}
+                        </p>
+                      ) : null}
+                    </td>
+                    <td className="px-2 py-3 text-center text-foreground">{record.present}</td>
+                    <td className="px-2 py-3 text-center text-foreground">{record.absent}</td>
+                    <td className="px-2 py-3 text-center text-foreground">{record.leave}</td>
+                    <td className="px-2 py-3 text-center text-foreground">{record.halfDay}</td>
+                    <td className="px-2 py-3 text-foreground">{formatMoney(record.amount)}</td>
+                    <td className="px-2 py-3 text-foreground">
+                      <p>{formatMoney(record.extra)}</p>
+                      {record.dutyPay > 0 ? (
+                        <p className="text-xs whitespace-nowrap text-success">Duty {formatMoney(record.dutyPay)}</p>
+                      ) : null}
+                    </td>
+                    <td className="px-2 py-3 text-foreground">{formatMoney(record.deduction)}</td>
+                    <td className="px-2 py-3 font-medium text-foreground">{formatMoney(record.net)}</td>
+                    <td className="px-2 py-3">
+                      <span
+                        className={
+                          record.status === "paid"
+                            ? "inline-flex rounded-full bg-success/10 px-2 py-1 text-xs font-medium text-success"
+                            : "inline-flex rounded-full bg-amber-500/10 px-2 py-1 text-xs font-medium text-amber-700"
+                        }
+                      >
+                        {record.status === "paid" ? "Paid" : "Pending"}
+                      </span>
+                    </td>
+                    <td className="whitespace-nowrap px-2 py-3 text-foreground">{formatDisplayDate(record.paymentDate)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        ) : null}
+        {!loadingSalaries ? (
+          <TablePager
+            page={salaryPageNumber}
+            pageCount={salaryPageCount}
+            total={salaryRows.length}
+            pageSize={salaryPageSize}
+            noun="records"
+            onPage={setSalaryPage}
+          />
         ) : null}
       </section>
 
@@ -273,12 +540,269 @@ function StatusPill({ status }) {
 
 function InfoCard({ title, subtitle, children }) {
   return (
-    <section className="rounded-xl border border-theme-border bg-card p-6 shadow-sm">
-      <h3 className="text-lg font-semibold text-foreground">{title}</h3>
-      <p className="mb-4 text-sm text-muted">{subtitle}</p>
-      <dl className="grid gap-4 sm:grid-cols-2">{children}</dl>
+    <section className="overflow-hidden rounded-xl border border-theme-border bg-card shadow-sm">
+      <div className="bg-[#F5F3FF] px-5 py-3">
+        <h3 className="text-lg font-semibold text-foreground">{title}</h3>
+      </div>
+      <div className="p-6">
+        <p className="mb-4 text-sm text-muted">{subtitle}</p>
+        <dl className="grid gap-4 sm:grid-cols-2">{children}</dl>
+      </div>
     </section>
   );
+}
+
+function SummaryTile({ label, value, cardClass, iconClass, icon }) {
+  return (
+    <article className={`flex items-center gap-3 rounded-xl border px-4 py-3 ${cardClass}`}>
+      <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white ${iconClass}`}>
+        {icon}
+      </span>
+      <div className="min-w-0">
+        <p className="text-sm text-muted">{label}</p>
+        <p className="truncate text-xl font-semibold text-foreground">{value}</p>
+      </div>
+    </article>
+  );
+}
+
+function EntriesSelect({ pageSize, onChange, label }) {
+  return (
+    <label className="flex items-center gap-2 text-sm text-muted">
+      Show
+      <select
+        value={pageSize}
+        onChange={(event) => onChange(Number(event.target.value))}
+        aria-label={label}
+        className={selectClassName}
+      >
+        {PAGE_SIZES.map((size) => (
+          <option key={size} value={size}>
+            {size}
+          </option>
+        ))}
+      </select>
+      entries
+    </label>
+  );
+}
+
+function TablePager({ page, pageCount, total, pageSize, onPage, noun }) {
+  const from = total === 0 ? 0 : (page - 1) * pageSize + 1;
+  const to = Math.min(total, page * pageSize);
+  const unit = total === 1 ? noun.slice(0, -1) : noun;
+  const numbers = pageList(page, pageCount);
+  return (
+    <div className="flex flex-col gap-3 border-t border-theme-border px-5 py-3.5 text-sm text-muted sm:flex-row sm:items-center sm:justify-between">
+      <p>
+        Showing {total === 0 ? 0 : `${from}–${to}`} of {total} {unit}
+      </p>
+      <div className="flex items-center gap-1">
+        <PagerButton disabled={page <= 1} onClick={() => onPage(page - 1)}>
+          Previous
+        </PagerButton>
+        {numbers.map((number, index) =>
+          number === "…" ? (
+            <span key={`gap-${index}`} className="px-1 text-muted">
+              …
+            </span>
+          ) : (
+            <button
+              key={number}
+              type="button"
+              onClick={() => onPage(number)}
+              aria-current={number === page ? "page" : undefined}
+              className={
+                number === page
+                  ? "h-8 min-w-8 rounded-md bg-primary px-2.5 text-sm font-medium text-white"
+                  : "h-8 min-w-8 rounded-md px-2.5 text-sm font-medium text-foreground hover:bg-sidebar"
+              }
+            >
+              {number}
+            </button>
+          ),
+        )}
+        <PagerButton disabled={page >= pageCount} onClick={() => onPage(page + 1)}>
+          Next
+        </PagerButton>
+      </div>
+    </div>
+  );
+}
+
+function pageList(page, pageCount) {
+  if (pageCount <= 7) return Array.from({ length: pageCount }, (_, index) => index + 1);
+  const visible = new Set([1, pageCount, page - 1, page, page + 1]);
+  const sorted = [...visible].filter((number) => number >= 1 && number <= pageCount).sort((left, right) => left - right);
+  const items = [];
+  sorted.forEach((number, index) => {
+    if (index > 0 && number - sorted[index - 1] > 1) items.push("…");
+    items.push(number);
+  });
+  return items;
+}
+
+function PagerButton({ children, disabled, onClick }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className="rounded-md border border-theme-border bg-card px-3 py-1.5 text-sm font-medium text-muted transition hover:bg-sidebar disabled:cursor-not-allowed disabled:opacity-40"
+    >
+      {children}
+    </button>
+  );
+}
+
+function salaryStatusLabel(record) {
+  if (!record) return "—";
+  return record.status === "paid" ? "Paid" : "Pending";
+}
+
+function salaryAttendanceLabel(record) {
+  const key = String(record.attendanceMonth || "");
+  if (/^\d{4}-\d{2}$/.test(key)) return monthName(key.slice(5, 7));
+  const previous = previousPeriod(record.year, record.month);
+  return previous ? monthName(previous.month) : "";
+}
+
+function Glyph({ children }) {
+  return (
+    <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+      {children}
+    </svg>
+  );
+}
+
+function CalendarIcon() {
+  return (
+    <Glyph>
+      <rect x="3.5" y="5" width="17" height="15" rx="2" />
+      <path strokeLinecap="round" d="M8 3.5v3M16 3.5v3M3.5 10h17" />
+    </Glyph>
+  );
+}
+
+function WalletIcon() {
+  return (
+    <Glyph>
+      <rect x="3" y="6" width="18" height="13" rx="2" />
+      <path strokeLinecap="round" d="M3 10h18M16 14.5h2" />
+    </Glyph>
+  );
+}
+
+function CheckIcon() {
+  return (
+    <Glyph>
+      <circle cx="12" cy="12" r="8" />
+      <path strokeLinecap="round" strokeLinejoin="round" d="M8.5 12.5 11 15l4.5-5" />
+    </Glyph>
+  );
+}
+
+function CrossIcon() {
+  return (
+    <Glyph>
+      <circle cx="12" cy="12" r="8" />
+      <path strokeLinecap="round" d="M9 9l6 6M15 9l-6 6" />
+    </Glyph>
+  );
+}
+
+function PlaneIcon() {
+  return (
+    <Glyph>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M4 12 20 5l-6 14-2.5-5.5L4 12z" />
+    </Glyph>
+  );
+}
+
+function ClockIcon() {
+  return (
+    <Glyph>
+      <circle cx="12" cy="12" r="8" />
+      <path strokeLinecap="round" d="M12 8v4.5L15 15" />
+    </Glyph>
+  );
+}
+
+function BagIcon() {
+  return (
+    <Glyph>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M8 8V7a4 4 0 0 1 8 0v1" />
+      <rect x="4" y="8" width="16" height="12" rx="2" />
+      <path strokeLinecap="round" d="M12 12v4" />
+    </Glyph>
+  );
+}
+
+function PlusIcon() {
+  return (
+    <Glyph>
+      <circle cx="12" cy="12" r="8" />
+      <path strokeLinecap="round" d="M12 8.5v7M8.5 12h7" />
+    </Glyph>
+  );
+}
+
+function MinusIcon() {
+  return (
+    <Glyph>
+      <circle cx="12" cy="12" r="8" />
+      <path strokeLinecap="round" d="M8.5 12h7" />
+    </Glyph>
+  );
+}
+
+function CalcIcon() {
+  return (
+    <Glyph>
+      <rect x="5" y="3.5" width="14" height="17" rx="2" />
+      <path strokeLinecap="round" d="M8 8h8M8 12h2M12 12h2M16 12h.01M8 16h2M12 16h2M16 16h.01" />
+    </Glyph>
+  );
+}
+
+function attendanceHistory(records, monthKey, holidays, joiningDate, today) {
+  const byDate = new Map(records.map((record) => [record.date, record]));
+  for (const date of offDatesInMonth(monthKey, holidays, joiningDate, today)) {
+    if (!byDate.has(date)) {
+      byDate.set(date, { id: `off-${date}`, date, status: "", note: "" });
+    }
+  }
+  return [...byDate.values()].sort((left, right) => String(right.date).localeCompare(String(left.date)));
+}
+
+function salaryMoney(amount) {
+  if (amount == null) return "—";
+  return formatMoney(amount);
+}
+
+function monthChoices(attendanceRecords, salaryRecords, currentKey, holidays, today) {
+  const keys = new Set([currentKey]);
+  for (const record of attendanceRecords || []) {
+    const date = String(record.date || "");
+    if (date.length >= 7) keys.add(date.slice(0, 7));
+  }
+  for (const holiday of holidays || []) {
+    const date = String(holiday.date || "");
+    if (date.length >= 7 && (!today || date <= today)) keys.add(date.slice(0, 7));
+  }
+  for (const record of salaryRecords || []) {
+    const previous = previousPeriod(record.year, record.month);
+    if (previous) keys.add(previous.key);
+  }
+  return [...keys].sort((left, right) => right.localeCompare(left));
+}
+
+function nextMonthKey(year, month) {
+  const yearNumber = Number(year);
+  const monthNumber = Number(month);
+  if (!Number.isInteger(yearNumber) || monthNumber < 1 || monthNumber > 12) return "";
+  const date = new Date(yearNumber, monthNumber, 1);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
 }
 
 function formatMoney(amount) {
