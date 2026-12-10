@@ -1,9 +1,9 @@
-import { isSundayKey } from "@/features/attendance/sunday";
+import { isWeeklyOffKey } from "@/features/attendance/sunday";
 
 export function calendarKind(date, holidays) {
   const holiday = (holidays || []).find((item) => item.date === date) || null;
   if (holiday) return { kind: "holiday", holiday };
-  if (isSundayKey(date)) return { kind: "weekly-off", holiday: null };
+  if (isWeeklyOffKey(date)) return { kind: "weekly-off", holiday: null };
   return { kind: "work", holiday: null };
 }
 

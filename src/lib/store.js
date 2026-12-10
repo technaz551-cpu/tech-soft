@@ -7,6 +7,7 @@ import "@/features/income/incomeApi";
 import "@/features/expenses/expensesApi";
 import "@/features/budget/budgetApi";
 import "@/features/holidays/holidaysApi";
+import "@/features/organization/organizationApi";
 
 export function makeStore() {
   return configureStore({

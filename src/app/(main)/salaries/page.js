@@ -6,7 +6,9 @@ import ConfirmDialog from "@/components/ConfirmDialog";
 import { useGetAttendanceQuery } from "@/features/attendance/attendanceApi";
 import { useGetEmployeesQuery } from "@/features/employees/employeesApi";
 import { useGetHolidaysQuery } from "@/features/holidays/holidaysApi";
-import { calculateSalary, monthName, netSalary, previousPeriod } from "@/features/salaries/calculate";
+import { useGetOrganizationQuery } from "@/features/organization/organizationApi";
+import { SALARY_DAY_DIVISOR, calculateSalary, monthName, netSalary, previousPeriod } from "@/features/salaries/calculate";
+import { buildSalarySlipPdf, slipFileName, weeklyOffDays } from "@/features/salaries/salarySlip";
 import {
   useCreateSalaryMutation,
   useDeleteSalaryMutation,
@@ -37,7 +39,10 @@ const controlClassName =
   "h-9 rounded-md border border-theme-border bg-card px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-primary";
 
 const cellInputClassName =
-  "h-8 w-24 rounded-md border border-theme-border bg-background px-2 text-sm text-foreground outline-none focus:border-primary focus:bg-card focus:ring-2 focus:ring-primary/30 disabled:opacity-50";
+  "h-8 w-[4.5rem] rounded-md border border-theme-border bg-background px-2 text-sm text-foreground outline-none focus:border-primary focus:bg-card focus:ring-2 focus:ring-primary/30 disabled:opacity-50";
+
+const iconButtonClassName =
+  "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border transition disabled:opacity-40";
 
 function money(amount) {
   return new Intl.NumberFormat("en-PK", {
@@ -45,6 +50,10 @@ function money(amount) {
     currency: "PKR",
     minimumFractionDigits: 2,
   }).format(Number(amount) || 0);
+}
+
+function plainMoney(amount) {
+  return new Intl.NumberFormat("en-PK", { maximumFractionDigits: 2 }).format(Number(amount) || 0);
 }
 
 export default function SalariesPage() {
@@ -77,6 +86,11 @@ export default function SalariesPage() {
   const [adjustAmount, setAdjustAmount] = useState("");
   const [adjustNote, setAdjustNote] = useState("");
   const [adjustError, setAdjustError] = useState("");
+  const [slipId, setSlipId] = useState("");
+  const [slipPreview, setSlipPreview] = useState(null);
+  const [slipError, setSlipError] = useState("");
+  const slipUrlRef = useRef("");
+  const slipFrameRef = useRef(null);
   const chains = useRef({});
   const savedRef = useRef({ savedByEmployee: new Map(), localSaved: {}, year: "", month: "" });
   const previous = useMemo(() => previousPeriod(year, month), [year, month]);
@@ -85,6 +99,7 @@ export default function SalariesPage() {
     { skip: !previous },
   );
   const holidaysQuery = useGetHolidaysQuery();
+  const organizationQuery = useGetOrganizationQuery();
   const holidays = holidaysQuery.data ?? EMPTY_LIST;
   const holidaysReady = !holidaysQuery.isLoading && !holidaysQuery.isFetching && !holidaysQuery.isError;
   const attendanceReady = !attendanceQuery.isLoading && !attendanceQuery.isFetching && !attendanceQuery.isError && holidaysReady;
@@ -102,7 +117,19 @@ export default function SalariesPage() {
     setMessage("");
     setFormError("");
     setPage(1);
+    setSlipPreview(null);
+    setSlipError("");
+    if (slipUrlRef.current) {
+      URL.revokeObjectURL(slipUrlRef.current);
+      slipUrlRef.current = "";
+    }
   }, [year, month]);
+
+  useEffect(() => {
+    return () => {
+      if (slipUrlRef.current) URL.revokeObjectURL(slipUrlRef.current);
+    };
+  }, []);
 
   const savedByEmployee = useMemo(() => {
     const map = new Map();
@@ -153,6 +180,9 @@ export default function SalariesPage() {
           adjustmentNote: saved?.adjustmentNote || "",
           present: live ? calculated.present : saved ? saved.present : null,
           absent: live ? calculated.absent : saved ? saved.absent : null,
+          unmarked: live ? calculated.unmarked : saved ? saved.unmarked : null,
+          unpaidHoliday: live ? calculated.unpaidHoliday : saved ? saved.unpaidHoliday : null,
+          beforeJoining: live ? calculated.beforeJoining : saved ? saved.beforeJoining : null,
           leave: live ? calculated.leave : saved ? saved.leave : null,
           halfDay: live ? calculated.halfDay : saved ? saved.halfDay : null,
           amount,
@@ -256,6 +286,9 @@ export default function SalariesPage() {
       deduction,
       present: row.present || 0,
       absent: row.absent || 0,
+      unmarked: row.unmarked || 0,
+      unpaidHoliday: row.unpaidHoliday || 0,
+      beforeJoining: row.beforeJoining || 0,
       leave: row.leave || 0,
       halfDay: row.halfDay || 0,
       dutyDays: row.dutyDays || 0,
@@ -317,6 +350,81 @@ export default function SalariesPage() {
     const changed = (Number(current) || 0) !== (Number(savedValue) || 0);
     if (!changed) return;
     persist(row);
+  }
+
+  function slipInput(row) {
+    return {
+      row: {
+        ...row,
+        weeklyOff: attendanceReady
+          ? weeklyOffDays({
+              attendanceMonth: row.attendanceMonth,
+              joiningDate: row.employee.joiningDate,
+              records: attendanceRecords,
+              holidays,
+              employeeId: row.employee.id,
+            })
+          : null,
+      },
+      breakdown: salaryBreakdown(row),
+      period: `${monthLabel} ${year}`,
+      organization: organizationQuery.data,
+    };
+  }
+
+  async function openSlip(row) {
+    if (row.amount == null || slipId) return;
+    setSlipId(row.employee.id);
+    setFormError("");
+    setSlipError("");
+    try {
+      let organization = organizationQuery.data;
+      try {
+        const refreshed = await organizationQuery.refetch();
+        if (refreshed.data) organization = refreshed.data;
+      } catch {
+        // Keep the organization already loaded on the page.
+      }
+      const input = { ...slipInput(row), organization };
+      const doc = await buildSalarySlipPdf(input);
+      const url = URL.createObjectURL(doc.output("blob"));
+      if (slipUrlRef.current) URL.revokeObjectURL(slipUrlRef.current);
+      slipUrlRef.current = url;
+      setSlipPreview({
+        url,
+        fileName: slipFileName(input),
+        doc,
+        name: row.employee.fullName,
+        period: input.period,
+      });
+    } catch {
+      setFormError("Could not create the salary slip.");
+    } finally {
+      setSlipId("");
+    }
+  }
+
+  function closeSlip() {
+    if (slipUrlRef.current) URL.revokeObjectURL(slipUrlRef.current);
+    slipUrlRef.current = "";
+    setSlipPreview(null);
+    setSlipError("");
+  }
+
+  function downloadSlipFile() {
+    if (!slipPreview) return;
+    slipPreview.doc.save(slipPreview.fileName);
+  }
+
+  function printSlip() {
+    const frame = slipFrameRef.current;
+    if (!frame?.contentWindow) {
+      setSlipError("Could not print the salary slip.");
+      return;
+    }
+    setSlipError("");
+    frame.contentWindow.focus();
+    frame.contentWindow.print();
   }
 
   function openAdjust(row) {
@@ -516,20 +624,26 @@ export default function SalariesPage() {
 
         {pageRows.length > 0 ? (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[960px] text-left text-sm">
-              <thead className="text-xs tracking-wide whitespace-nowrap text-muted uppercase">
+            <table className="w-full text-left text-[13px]">
+              <thead className="text-[10px] tracking-wide whitespace-nowrap text-muted uppercase">
                 <tr className="border-b border-theme-border">
-                  <th className="px-3 py-3 font-semibold">Employee</th>
-                  <th className="px-2 py-3 font-semibold">Present</th>
-                  <th className="px-2 py-3 font-semibold">Absent</th>
-                  <th className="px-2 py-3 font-semibold">Leave</th>
-                  <th className="px-2 py-3 font-semibold">Half</th>
-                  <th className="px-3 py-3 font-semibold">Amount</th>
-                  <th className="px-3 py-3 font-semibold">Extra</th>
-                  <th className="px-3 py-3 font-semibold">Deduction</th>
-                  <th className="px-3 py-3 font-semibold">Net Salary</th>
-                  <th className="px-3 py-3 font-semibold">Status</th>
-                  <th className="px-3 py-3 font-semibold">Actions</th>
+                  <th className="px-3 py-2.5 font-semibold">Employee</th>
+                  <th className="px-1 py-2.5 font-semibold">Present</th>
+                  <th className="px-1 py-2.5 font-semibold">Absent</th>
+                  <th className="px-1 py-2.5 font-semibold" title="Unmarked working days">
+                    Unmarked
+                  </th>
+                  <th className="px-1 py-2.5 font-semibold" title="Unpaid holidays">
+                    Unpaid
+                  </th>
+                  <th className="px-1 py-2.5 font-semibold">Leave</th>
+                  <th className="px-1 py-2.5 font-semibold">Half</th>
+                  <th className="px-1.5 py-2.5 font-semibold">Amount</th>
+                  <th className="px-1.5 py-2.5 font-semibold">Extra</th>
+                  <th className="px-1.5 py-2.5 font-semibold">Deduction</th>
+                  <th className="px-1.5 py-2.5 font-semibold">Net Salary</th>
+                  <th className="px-1.5 py-2.5 font-semibold">Status</th>
+                  <th className="px-1.5 py-2.5 font-semibold">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -538,24 +652,26 @@ export default function SalariesPage() {
                   const locked = busy || row.amount == null || row.noSalary;
                   return (
                     <tr key={row.employee.id} className="border-b border-theme-border last:border-b-0">
-                      <td className="px-3 py-3">
-                        <p className="max-w-[11rem] truncate font-medium text-foreground">{row.employee.fullName}</p>
-                        <p className="max-w-[11rem] truncate text-xs text-muted">
+                      <td className="px-3 py-2.5">
+                        <p className="max-w-[8.5rem] truncate font-medium text-foreground">{row.employee.fullName}</p>
+                        <p className="max-w-[8.5rem] truncate text-xs text-muted">
                           {[row.employee.designation, row.employee.department].filter(Boolean).join(" · ") || "—"}
                         </p>
                         {row.noSalary ? <p className="text-xs text-muted">First salary next month</p> : null}
                       </td>
                       <CountCell value={row.present} tone="text-success" />
                       <CountCell value={row.absent} tone="text-absent" />
+                      <CountCell value={row.unmarked} tone="text-absent" />
+                      <CountCell value={row.unpaidHoliday} tone="text-absent" />
                       <CountCell value={row.leave} tone="text-amber-700" />
                       <CountCell value={row.halfDay} tone="text-sky-700" />
-                      <td className="px-3 py-3 font-medium whitespace-nowrap text-foreground">
+                      <td className="px-1.5 py-2.5 font-medium whitespace-nowrap text-foreground">
                         <div className="flex items-center gap-1.5">
                           <span>{row.amount == null ? "—" : money(row.amount)}</span>
                           {row.adjusted ? <AdjustedBadge /> : null}
                         </div>
                       </td>
-                      <td className="px-3 py-3">
+                      <td className="px-1.5 py-2.5">
                         {row.paid ? (
                           <span className="whitespace-nowrap text-foreground">{money(row.extra)}</span>
                         ) : (
@@ -572,10 +688,12 @@ export default function SalariesPage() {
                           />
                         )}
                         {row.dutyPay > 0 ? (
-                          <p className="mt-1 text-xs whitespace-nowrap text-success">Duty {money(row.dutyPay)}</p>
+                          <p className="mt-1 text-xs whitespace-nowrap text-success" title={`Duty pay ${money(row.dutyPay)}`}>
+                            Duty {plainMoney(row.dutyPay)}
+                          </p>
                         ) : null}
                       </td>
-                      <td className="px-3 py-3">
+                      <td className="px-1.5 py-2.5">
                         {row.paid ? (
                           <span className="whitespace-nowrap text-foreground">{money(row.deduction)}</span>
                         ) : (
@@ -593,23 +711,33 @@ export default function SalariesPage() {
                         )}
                       </td>
                       <td
-                        className={`px-3 py-3 font-medium whitespace-nowrap ${
+                        className={`px-1.5 py-2.5 font-medium whitespace-nowrap ${
                           row.net != null && row.net < 0 ? "text-absent" : "text-foreground"
                         }`}
                       >
                         {row.net == null ? "—" : money(row.net)}
                       </td>
-                      <td className="px-3 py-3">
+                      <td className="px-1.5 py-2.5">
                         <StatusPill status={row.status} />
                       </td>
-                      <td className="px-3 py-3">
-                        <div className="flex items-center gap-1.5">
+                      <td className="px-1.5 py-2.5">
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => openSlip(row)}
+                            disabled={row.amount == null || slipId === row.employee.id}
+                            aria-label={`Preview salary slip for ${row.employee.fullName}`}
+                            title="Preview salary slip"
+                            className="inline-flex h-7 shrink-0 items-center justify-center rounded-full border border-primary px-2 text-[11px] font-semibold text-primary transition hover:bg-primary/10 disabled:opacity-40"
+                          >
+                            {slipId === row.employee.id ? "…" : "Slip"}
+                          </button>
                           <button
                             type="button"
                             onClick={() => setViewingId(row.employee.id)}
                             aria-label={`View ${row.employee.fullName} salary`}
-                            title="View"
-                            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-white transition hover:bg-primary-hover"
+                            title="View details"
+                            className={`${iconButtonClassName} border-primary bg-primary text-white hover:bg-primary-hover`}
                           >
                             <EyeIcon />
                           </button>
@@ -619,8 +747,8 @@ export default function SalariesPage() {
                               onClick={() => openAdjust(row)}
                               disabled={busy || row.amount == null}
                               aria-label={`Adjust amount for ${row.employee.fullName}`}
-                              title="Adjust amount"
-                              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-theme-border text-primary transition hover:bg-primary/10 disabled:opacity-40"
+                              title="Adjust amount and note"
+                              className={`${iconButtonClassName} border-theme-border text-primary hover:bg-primary/10`}
                             >
                               <PencilIcon />
                             </button>
@@ -632,9 +760,11 @@ export default function SalariesPage() {
                                 setPaidError("");
                                 setPendingPaidId(row.employee.id);
                               }}
-                              className="rounded-md border border-success/40 px-2 py-1 text-xs font-medium whitespace-nowrap text-success"
+                              aria-label={`Mark ${row.employee.fullName} salary as paid`}
+                              title="Mark paid"
+                              className={`${iconButtonClassName} border-success/40 text-success hover:bg-success/10`}
                             >
-                              Mark Paid
+                              <CheckIcon />
                             </button>
                           ) : null}
                           {row.saved && !row.paid ? (
@@ -644,9 +774,11 @@ export default function SalariesPage() {
                                 setDeleteError("");
                                 setPendingDelete(row);
                               }}
-                              className="rounded-md px-1.5 py-1 text-xs font-medium text-absent"
+                              aria-label={`Delete ${row.employee.fullName} salary`}
+                              title="Delete salary"
+                              className={`${iconButtonClassName} border-absent/40 text-absent hover:bg-absent/10`}
                             >
-                              Delete
+                              <TrashIcon />
                             </button>
                           ) : null}
                         </div>
@@ -688,6 +820,19 @@ export default function SalariesPage() {
           </div>
         </div>
       </section>
+
+      {slipPreview ? (
+        <SlipPreview
+          name={slipPreview.name}
+          period={slipPreview.period}
+          url={slipPreview.url}
+          frameRef={slipFrameRef}
+          error={slipError}
+          onClose={closeSlip}
+          onDownload={downloadSlipFile}
+          onPrint={printSlip}
+        />
+      ) : null}
 
       {pendingPaid ? (
         <ConfirmDialog
@@ -747,8 +892,45 @@ function newerSalary(server, local) {
   return Date.parse(local.updatedAt || 0) > Date.parse(server.updatedAt || 0) ? local : server;
 }
 
+function salaryBreakdown(row) {
+  const candidates = [row.calculated?.baseSalary, row.employee.updatedSalary, row.employee.currentSalary];
+  const base = Number(candidates.find((value) => Number(value) > 0)) || 0;
+  const daily = base / SALARY_DAY_DIVISOR;
+  const absentDays = Number(row.absent) || 0;
+  const unmarkedDays = Number(row.unmarked) || 0;
+  const unpaidHolidayDays = Number(row.unpaidHoliday) || 0;
+  const beforeJoiningDays = Number(row.beforeJoining) || 0;
+  const halfDays = Number(row.halfDay) || 0;
+  const absentCut = absentDays * daily;
+  const unmarkedCut = unmarkedDays * daily;
+  const unpaidCut = unpaidHolidayDays * daily;
+  const beforeJoiningCut = beforeJoiningDays * daily;
+  const halfCut = halfDays * (daily / 2);
+  const totalCut =
+    row.noSalary || row.autoAmount == null || base <= 0
+      ? row.noSalary
+        ? 0
+        : absentCut + unmarkedCut + unpaidCut + beforeJoiningCut + halfCut
+      : Math.max(0, base - Number(row.autoAmount));
+  return {
+    base,
+    daily,
+    absentDays,
+    unmarkedDays,
+    unpaidHolidayDays,
+    beforeJoiningDays,
+    halfDays,
+    absentCut,
+    unmarkedCut,
+    unpaidCut,
+    beforeJoiningCut,
+    halfCut,
+    totalCut,
+  };
+}
+
 function CountCell({ value, tone }) {
-  return <td className={`px-2 py-3 font-medium ${tone}`}>{value == null ? "—" : value}</td>;
+  return <td className={`px-1 py-2.5 font-medium ${tone}`}>{value == null ? "—" : value}</td>;
 }
 
 function SummaryCard({ label, period, value, tone }) {
@@ -780,6 +962,69 @@ function StatusPill({ status }) {
     >
       {pending ? "Pending" : "Paid"}
     </span>
+  );
+}
+
+function SlipPreview({ name, period, url, frameRef, error, onClose, onDownload, onPrint }) {
+  useEffect(() => {
+    function onKey(event) {
+      if (event.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6">
+      <button type="button" aria-label="Close salary slip" className="absolute inset-0 bg-foreground/40" onClick={onClose} />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="salary-slip-title"
+        className="relative flex h-[min(92vh,920px)] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-theme-border bg-card shadow-sm"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-theme-border px-4 py-3">
+          <div className="min-w-0">
+            <h2 id="salary-slip-title" className="text-lg font-semibold text-foreground">
+              Salary slip
+            </h2>
+            <p className="truncate text-sm text-muted">
+              {name} · {period}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onDownload}
+              className="rounded-xl bg-primary px-4 py-2 text-sm font-medium text-white transition hover:bg-primary-hover"
+            >
+              Download PDF
+            </button>
+            <button
+              type="button"
+              onClick={onPrint}
+              className="rounded-xl border border-theme-border bg-card px-4 py-2 text-sm font-medium text-foreground transition hover:bg-sidebar"
+            >
+              Print
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close salary slip"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-theme-border text-lg text-foreground transition hover:bg-sidebar"
+            >
+              ×
+            </button>
+          </div>
+        </div>
+        {error ? (
+          <p className="px-4 py-2 text-sm text-absent" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <iframe ref={frameRef} title={`Salary slip for ${name}`} src={url} className="min-h-0 w-full flex-1 bg-white" />
+      </div>
+    </div>
   );
 }
 
@@ -912,22 +1157,8 @@ function SalaryView({ row, period, onClose }) {
     ? `${monthName(row.attendanceMonth.slice(5, 7))} ${row.attendanceMonth.slice(0, 4)}`
     : "—";
   const statusLabel = row.status === "paid" ? "Paid" : row.status === "none" ? "No salary" : "Pending";
-  const rows = [
-    ["Employee", row.employee.fullName],
-    ["Department", row.employee.department || "—"],
-    ["Designation", row.employee.designation || "—"],
-    ["Salary month", period],
-    ["Attendance month", attendanceLabel],
-    ["Auto amount", row.autoAmount == null ? "—" : money(row.autoAmount)],
-    ["Amount", row.amount == null ? "—" : money(row.amount)],
-    ["Extra", money(row.extra)],
-    ["Duty pay", row.dutyPay > 0 ? `${money(row.dutyPay)} (${row.dutyDays} day${row.dutyDays === 1 ? "" : "s"})` : money(0)],
-    ["Deduction", money(row.deduction)],
-    ["Net salary", row.net == null ? "—" : money(row.net)],
-    ["Status", statusLabel],
-    ["Payment date", formatDisplayDate(row.paymentDate)],
-    ["Note", row.note || "—"],
-  ];
+  const breakdown = salaryBreakdown(row);
+  const dayText = (count) => `${count} day${count === 1 ? "" : "s"}`;
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center p-4 sm:items-center">
@@ -936,36 +1167,98 @@ function SalaryView({ row, period, onClose }) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="salary-view-title"
-        className="relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-theme-border bg-card p-6 shadow-sm"
+        className="relative max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-theme-border bg-card p-5 shadow-sm"
       >
-        <div className="flex items-center gap-2">
-          <h2 id="salary-view-title" className="text-lg font-semibold text-foreground">
-            Salary details
-          </h2>
-          {row.adjusted ? <AdjustedBadge /> : null}
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 id="salary-view-title" className="text-lg font-semibold text-foreground">
+                Salary details
+              </h2>
+              {row.adjusted ? <AdjustedBadge /> : null}
+            </div>
+            <p className="mt-0.5 text-sm text-muted">
+              {[row.employee.fullName, row.employee.designation, row.employee.department].filter(Boolean).join(" · ")}
+            </p>
+          </div>
+          <div className="text-right text-xs text-muted">
+            <p>
+              Salary month: <span className="font-medium text-foreground">{period}</span>
+            </p>
+            <p>
+              Attendance month: <span className="font-medium text-foreground">{attendanceLabel}</span>
+            </p>
+          </div>
         </div>
-        <div className="mt-4">
-          <p className="text-xs font-semibold tracking-wide text-muted uppercase">{attendanceLabel} attendance</p>
-          <div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-4">
+
+        <ViewSection title={`${attendanceLabel} attendance`}>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             <AttendanceStat label="Present" value={row.present} tone="text-success" />
             <AttendanceStat label="Absent" value={row.absent} tone="text-absent" />
+            <AttendanceStat label="Unmarked" value={row.unmarked} tone="text-absent" />
+            <AttendanceStat label="Unpaid holiday" value={row.unpaidHoliday} tone="text-absent" />
             <AttendanceStat label="Leave" value={row.leave} tone="text-amber-700" />
             <AttendanceStat label="Half day" value={row.halfDay} tone="text-sky-700" />
           </div>
-        </div>
-        <dl className="mt-4 grid gap-3 sm:grid-cols-2">
-          {rows.map(([label, value]) => (
-            <div key={label} className={label === "Note" || label === "Adjustment note" ? "sm:col-span-2" : ""}>
-              <dt className="text-xs font-semibold tracking-wide text-muted uppercase">{label}</dt>
-              <dd className="mt-1 text-sm text-foreground">{value}</dd>
+        </ViewSection>
+
+        <ViewSection title="Salary calculation">
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 sm:grid-cols-3">
+            <ViewItem label="Base salary" value={money(breakdown.base)} />
+            <ViewItem label="Daily rate (÷ 30)" value={money(breakdown.daily)} />
+            <ViewItem
+              label={`Before Joining Cut (${dayText(breakdown.beforeJoiningDays)})`}
+              value={`- ${money(breakdown.beforeJoiningCut)}`}
+              tone="text-absent"
+            />
+            <ViewItem
+              label={`Absent cut (${dayText(breakdown.absentDays)})`}
+              value={`- ${money(breakdown.absentCut)}`}
+              tone="text-absent"
+            />
+            <ViewItem
+              label={`Unmarked cut (${dayText(breakdown.unmarkedDays)})`}
+              value={`- ${money(breakdown.unmarkedCut)}`}
+              tone="text-absent"
+            />
+            <ViewItem
+              label={`Unpaid holiday cut (${dayText(breakdown.unpaidHolidayDays)})`}
+              value={`- ${money(breakdown.unpaidCut)}`}
+              tone="text-absent"
+            />
+            <ViewItem
+              label={`Half day cut (${dayText(breakdown.halfDays)})`}
+              value={`- ${money(breakdown.halfCut)}`}
+              tone="text-absent"
+            />
+            <ViewItem label="Total attendance cut" value={`- ${money(breakdown.totalCut)}`} tone="text-absent" />
+            <ViewItem label="Auto amount" value={row.autoAmount == null ? "—" : money(row.autoAmount)} />
+            <ViewItem label="Amount" value={row.amount == null ? "—" : money(row.amount)} strong />
+          </dl>
+        </ViewSection>
+
+        <ViewSection title="Payment">
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 sm:grid-cols-3">
+            <ViewItem label="Extra" value={money(row.extra)} />
+            <ViewItem
+              label="Duty pay"
+              value={row.dutyPay > 0 ? `${money(row.dutyPay)} (${dayText(row.dutyDays)})` : money(0)}
+            />
+            <ViewItem label="Deduction" value={money(row.deduction)} />
+            <ViewItem label="Net salary" value={row.net == null ? "—" : money(row.net)} strong tone="text-primary" />
+            <ViewItem label="Status" value={statusLabel} />
+            <ViewItem label="Payment date" value={formatDisplayDate(row.paymentDate)} />
+            <div className="col-span-2 sm:col-span-3">
+              <ViewItem label="Note" value={row.note || "—"} />
             </div>
-          ))}
-        </dl>
-        <div className="mt-5 flex justify-end">
+          </dl>
+        </ViewSection>
+
+        <div className="mt-4 flex justify-end">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-xl bg-primary px-5 py-2.5 text-sm font-medium text-white transition hover:bg-primary-hover"
+            className="rounded-xl bg-primary px-5 py-2 text-sm font-medium text-white transition hover:bg-primary-hover"
           >
             Close
           </button>
@@ -975,11 +1268,29 @@ function SalaryView({ row, period, onClose }) {
   );
 }
 
+function ViewSection({ title, children }) {
+  return (
+    <section className="mt-4">
+      <h3 className="mb-2 text-xs font-semibold tracking-wide text-muted uppercase">{title}</h3>
+      <div className="rounded-xl border border-theme-border bg-background/50 p-3">{children}</div>
+    </section>
+  );
+}
+
+function ViewItem({ label, value, tone = "text-foreground", strong = false }) {
+  return (
+    <div>
+      <dt className="text-xs text-muted">{label}</dt>
+      <dd className={`mt-0.5 text-sm ${strong ? "font-semibold" : "font-medium"} ${tone}`}>{value}</dd>
+    </div>
+  );
+}
+
 function AttendanceStat({ label, value, tone }) {
   return (
-    <div className="rounded-xl border border-theme-border bg-background px-3 py-2">
+    <div className="rounded-xl border border-theme-border bg-card px-3 py-1.5">
       <p className="text-xs font-semibold tracking-wide text-muted uppercase">{label}</p>
-      <p className={`mt-1 text-lg font-semibold ${tone}`}>{value == null ? "—" : value}</p>
+      <p className={`text-lg font-semibold ${tone}`}>{value == null ? "—" : value}</p>
     </div>
   );
 }
@@ -1129,6 +1440,23 @@ function PencilIcon() {
     <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
       <path strokeLinecap="round" strokeLinejoin="round" d="M12 20h9" />
       <path strokeLinecap="round" strokeLinejoin="round" d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4 11.5-11.5z" />
+    </svg>
+  );
+}
+
+function CheckIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+      <path strokeLinecap="round" strokeLinejoin="round" d="m5 12.5 4.5 4.5L19 7.5" />
+    </svg>
+  );
+}
+
+function TrashIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+      <path strokeLinecap="round" strokeLinejoin="round" d="M4 7h16M10 11v6M14 11v6" />
+      <path strokeLinecap="round" strokeLinejoin="round" d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" />
     </svg>
   );
 }

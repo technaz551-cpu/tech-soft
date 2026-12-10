@@ -8,17 +8,22 @@ const ATTENDANCE_RULES = [
   },
   {
     label: "Leave",
-    effect: "Paid day. Nothing is deducted.",
+    effect: "Approved leave is a paid day. Nothing is deducted.",
     tone: "border-emerald-100 bg-emerald-50 text-success",
   },
   {
     label: "Absent",
-    effect: "One full day is deducted from the monthly salary.",
+    effect: "One day is deducted. One day is monthly salary ÷ 30.",
     tone: "border-red-100 bg-red-50 text-absent",
   },
   {
+    label: "Unmarked",
+    effect: "A working day with no mark is deducted the same as Absent. One day is monthly salary ÷ 30.",
+    tone: "border-orange-100 bg-orange-50 text-orange-700",
+  },
+  {
     label: "Half Day",
-    effect: "Half a day is deducted from the monthly salary.",
+    effect: "Half the day is paid. Half a day is deducted, at half of monthly salary ÷ 30.",
     tone: "border-amber-100 bg-amber-50 text-amber-700",
   },
 ];
@@ -45,7 +50,7 @@ export default function AttendanceSalaryPolicyPage() {
       <PolicyCard title="Pay month">
         <ul className="grid gap-3 text-sm text-foreground sm:grid-cols-2">
           <PolicyPoint title="Attendance month">
-            The month you select is the month of work. Its marked days are the attendance used for pay.
+            The month you select is the month of work. Pay uses that month’s attendance, including working days that have no mark.
           </PolicyPoint>
           <PolicyPoint title="Salary month">
             Pay is recorded in the next calendar month. November attendance becomes the December salary, and December attendance becomes the January salary.
@@ -63,8 +68,47 @@ export default function AttendanceSalaryPolicyPage() {
           ))}
         </div>
         <p className="mt-4 text-sm text-muted">
-          Days with no attendance mark are not deducted. Only absent days and half days reduce the monthly salary.
+          Only Present, approved Leave, Half Day, Weekly Off, and Paid Holidays are paid. Half Day is paid at 50%. Unmarked working days are deducted the same as Absent. Saturday and Sunday Weekly Off and Paid Holidays are not deducted.
         </p>
+      </PolicyCard>
+
+      <PolicyCard title="Weekly off">
+        <ul className="grid gap-3 text-sm text-foreground sm:grid-cols-2">
+          <PolicyPoint title="Weekly Off">
+            Saturday and Sunday are fixed Weekly Off days. An employee who is unmarked or absent is shown as Weekly Off and cannot be marked Absent. Weekly Off is paid and is not deducted.
+          </PolicyPoint>
+          <PolicyPoint title="Weekly Off Duty">
+            An employee who works on Saturday or Sunday can be marked Present. That day is shown as Present (Weekly Off Duty).
+          </PolicyPoint>
+        </ul>
+      </PolicyCard>
+
+      <PolicyCard title="Holidays">
+        <ul className="grid gap-3 text-sm text-foreground sm:grid-cols-2">
+          <PolicyPoint title="Paid or Unpaid">
+            A holiday has a date, a name, and a type of Paid or Unpaid. Both types are shown the same way in attendance. A paid holiday is not deducted. An unpaid holiday is deducted as one day, monthly salary ÷ 30, including when it falls on Saturday or Sunday, unless that day is Present, approved Leave, or Half Day. An approved duty day pays the same extra day for either type.
+          </PolicyPoint>
+          <PolicyPoint title="Holiday">
+            On that date, an employee who is unmarked or absent is shown as Holiday instead of Absent or Unmarked, and cannot be marked Absent.
+          </PolicyPoint>
+          <PolicyPoint title="Holiday Duty">
+            An employee who works can be marked Present. That day is shown as Present (Holiday Duty). A holiday on Saturday or Sunday is shown as a holiday, not as Weekly Off.
+          </PolicyPoint>
+          <PolicyPoint title="Other marks">
+            Leave and Half Day saved on a Saturday, Sunday, or holiday stay as Leave and Half Day. They are paid the same way as on a working day: Leave in full, Half Day at 50%.
+          </PolicyPoint>
+        </ul>
+      </PolicyCard>
+
+      <PolicyCard title="Duty approval">
+        <ul className="grid gap-3 text-sm text-foreground sm:grid-cols-2">
+          <PolicyPoint title="Pending">
+            Present (Holiday Duty) and Present (Weekly Off Duty) start as Pending. Pending duty is not paid.
+          </PolicyPoint>
+          <PolicyPoint title="Approved or Rejected">
+            Approve and Reject are available on the Attendance page. Employee Attendance History shows only the status. Rejected duty is not paid.
+          </PolicyPoint>
+        </ul>
       </PolicyCard>
 
       <PolicyCard title="Salary amount">
@@ -73,16 +117,16 @@ export default function AttendanceSalaryPolicyPage() {
             The monthly salary is the updated salary when it is greater than zero. Otherwise it is the current salary.
           </li>
           <li className="rounded-xl border border-theme-border px-4 py-3">
-            One day equals the monthly salary divided by 30.
+            One day is always monthly salary ÷ 30. Absent, unmarked working days, unpaid holidays, days before joining, half day, and approved duty all use this fixed day, not the number of calendar days in the month.
           </li>
           <li className="rounded-xl border border-theme-border px-4 py-3">
-            Amount = monthly salary − (one day × absent days) − (one day × half days × 0.5). The amount cannot be below zero.
+            Amount = monthly salary − (one day × absent days) − (one day × unmarked working days) − (one day × unpaid holiday days) − (one day × days before joining) − (one day × half days × 0.5). Present, approved Leave, Weekly Off, and Paid Holidays on or after the joining date are not deducted. The amount cannot be below zero.
           </li>
           <li className="rounded-xl border border-theme-border px-4 py-3">
-            Net salary = Amount + Extra + approved duty pay − Deduction. Net salary cannot be negative.
+            Each approved Holiday Duty or Weekly Off Duty day adds one extra day, monthly salary ÷ 30. The salary page shows this as Duty pay.
           </li>
           <li className="rounded-xl border border-theme-border px-4 py-3">
-            Each approved Holiday Duty or Sunday Duty adds one day at monthly salary ÷ 30. Pending and rejected duty are not paid. Refresh replaces this duty pay and does not add it again.
+            Net salary = Amount + Extra + approved duty pay − Deduction. Net salary cannot be negative. Refresh replaces duty pay and does not add it again.
           </li>
         </ol>
       </PolicyCard>
@@ -90,7 +134,7 @@ export default function AttendanceSalaryPolicyPage() {
       <PolicyCard title="Joining date">
         <ul className="grid gap-3 text-sm text-foreground sm:grid-cols-2">
           <PolicyPoint title="Joined during the month">
-            Attendance before the joining date is ignored. Days with no mark, including days before joining, are not deducted.
+            Each day from the first of the attendance month through the day before the joining date is deducted at monthly salary ÷ 30. Salary Details shows this as Before Joining Cut. Those days are not counted as Absent or Unmarked. Days on or after the joining date follow the normal attendance rules.
           </PolicyPoint>
           <PolicyPoint title="Joined after the attendance month">
             The salary amount is zero and the note is “First salary next month”.
@@ -103,14 +147,11 @@ export default function AttendanceSalaryPolicyPage() {
           <PolicyPoint title="One record">
             Each employee has one salary for a month. The Salaries page lists active employees.
           </PolicyPoint>
-          <PolicyPoint title="Pending">
-            Extra, deduction, and a manual amount can be changed. Refresh from Attendance updates the counts and does not replace a saved manual amount.
+          <PolicyPoint title="Manual adjustment">
+            A pending salary can change Extra, Deduction, and Amount. A changed amount shows an Adjusted badge. Refresh from Attendance updates the attendance counts and duty pay, and does not replace the saved manual amount. Reset to Auto restores the calculated amount.
           </PolicyPoint>
           <PolicyPoint title="Paid">
             Mark Paid sets the status to Paid and the payment date to today. A paid salary stays locked.
-          </PolicyPoint>
-          <PolicyPoint title="Adjusted">
-            A manual amount shows an Adjusted badge. Reset to Auto restores the attendance calculation.
           </PolicyPoint>
         </ul>
       </PolicyCard>

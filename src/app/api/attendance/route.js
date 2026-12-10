@@ -10,7 +10,7 @@ import {
 } from "@/models/Attendance";
 import { Employee } from "@/models/Employee";
 import { Holiday } from "@/models/Holiday";
-import { isSundayKey } from "@/features/attendance/sunday";
+import { isWeeklyOffKey } from "@/features/attendance/sunday";
 
 export async function GET(request) {
   const denied = await requireAdmin();
@@ -103,9 +103,9 @@ export async function PUT(request) {
     }
 
     await connectDB();
-    const sunday = isSundayKey(date);
-    const holiday = sunday ? null : await Holiday.findOne({ date }).select("_id").lean();
-    const offDay = sunday || Boolean(holiday);
+    const weeklyOff = isWeeklyOffKey(date);
+    const holiday = weeklyOff ? null : await Holiday.findOne({ date }).select("_id").lean();
+    const offDay = weeklyOff || Boolean(holiday);
     if (offDay && entries.some((entry) => String(entry?.status || "") === "absent")) {
       return NextResponse.json(
         { ok: false, error: "This day is a weekly off or holiday and cannot be marked absent" },

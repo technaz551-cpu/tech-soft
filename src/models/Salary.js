@@ -22,6 +22,9 @@ const salarySchema = new mongoose.Schema(
     net: { type: Number, default: 0, min: 0 },
     present: { type: Number, default: 0, min: 0 },
     absent: { type: Number, default: 0, min: 0 },
+    unmarked: { type: Number, default: 0, min: 0 },
+    unpaidHoliday: { type: Number, default: 0, min: 0 },
+    beforeJoining: { type: Number, default: 0, min: 0 },
     leave: { type: Number, default: 0, min: 0 },
     halfDay: { type: Number, default: 0, min: 0 },
     dutyDays: { type: Number, default: 0, min: 0 },
@@ -62,6 +65,9 @@ export function serializeSalary(doc) {
     net: netSalary(salary.amount, (Number(salary.extra) || 0) + (Number(salary.dutyPay) || 0), salary.deduction),
     present: wholeCount(salary.present),
     absent: wholeCount(salary.absent),
+    unmarked: wholeCount(salary.unmarked),
+    unpaidHoliday: wholeCount(salary.unpaidHoliday),
+    beforeJoining: wholeCount(salary.beforeJoining),
     leave: wholeCount(salary.leave),
     halfDay: wholeCount(salary.halfDay),
     dutyDays: wholeCount(salary.dutyDays),
@@ -91,6 +97,9 @@ export function parseSalaryInput(body) {
   const deduction = parseOptionalMoney(body?.deduction, "Deduction");
   const present = parseCount(body?.present, "Present");
   const absent = parseCount(body?.absent, "Absent");
+  const unmarked = parseCount(body?.unmarked, "Unmarked");
+  const unpaidHoliday = parseCount(body?.unpaidHoliday, "Unpaid holiday");
+  const beforeJoining = parseCount(body?.beforeJoining, "Before joining");
   const leave = parseCount(body?.leave, "Leave");
   const halfDay = parseCount(body?.halfDay, "Half day");
   const dutyDays = parseCount(body?.dutyDays, "Duty days");
@@ -140,6 +149,9 @@ export function parseSalaryInput(body) {
     net,
     present,
     absent,
+    unmarked,
+    unpaidHoliday,
+    beforeJoining,
     leave,
     halfDay,
     dutyDays,

@@ -52,6 +52,7 @@ const MENU = [
     items: [
       { label: "Attendance & Salary Policy", href: "/settings/attendance-salary-policy" },
       { label: "Holidays", href: "/settings/holidays" },
+      { label: "Organization Settings", href: "/settings/organization" },
     ],
   },
 ];
@@ -146,6 +147,11 @@ const PAGE_META = [
     test: (path) => path === "/settings/holidays",
     title: "Holidays",
     subtitle: "Paid and unpaid holidays",
+  },
+  {
+    test: (path) => path === "/settings/organization",
+    title: "Organization Settings",
+    subtitle: "Company profile, currency, and date settings",
   },
 ];
 

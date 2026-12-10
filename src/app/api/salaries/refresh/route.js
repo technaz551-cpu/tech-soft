@@ -30,7 +30,7 @@ export async function POST(request) {
       Employee.find({ status: "active" }).select("fullName department designation joiningDate currentSalary updatedSalary"),
       Attendance.find({ date: { $gte: `${previous.key}-01`, $lte: `${previous.key}-31` } }),
       Salary.find({ year, month }),
-      Holiday.find().select("date").lean(),
+      Holiday.find().select("date type").lean(),
     ]);
     const records = attendance.map(serializeAttendance);
     const savedByEmployee = new Map(salaries.map((salary) => [String(salary.employee), salary]));
@@ -84,6 +84,9 @@ export async function POST(request) {
           net,
           present: calculated.present,
           absent: calculated.absent,
+          unmarked: calculated.unmarked,
+          unpaidHoliday: calculated.unpaidHoliday,
+          beforeJoining: calculated.beforeJoining,
           leave: calculated.leave,
           halfDay: calculated.halfDay,
           dutyDays: calculated.dutyDays || 0,

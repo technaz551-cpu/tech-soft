@@ -17,6 +17,7 @@ import ConfirmDialog from "@/components/ConfirmDialog";
 import { apiErrorMessage, formatDisplayDate, localDateKey } from "@/lib/format";
 
 const PAGE_SIZES = [5, 10, 15, 25];
+const ATTENDANCE_PAGE_SIZES = [5, 10, 15, 25, 50];
 const selectClassName =
   "h-9 rounded-md border border-theme-border bg-card px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-primary";
 
@@ -277,6 +278,7 @@ export default function EmployeeDetailPage() {
           <h4 className="text-sm font-semibold text-foreground">Attendance Days</h4>
           <EntriesSelect
             pageSize={attendancePageSize}
+            sizes={ATTENDANCE_PAGE_SIZES}
             label="Attendance entries per page"
             onChange={(size) => {
               setAttendancePageSize(size);
@@ -566,7 +568,7 @@ function SummaryTile({ label, value, cardClass, iconClass, icon }) {
   );
 }
 
-function EntriesSelect({ pageSize, onChange, label }) {
+function EntriesSelect({ pageSize, onChange, label, sizes = PAGE_SIZES }) {
   return (
     <label className="flex items-center gap-2 text-sm text-muted">
       Show
@@ -576,7 +578,7 @@ function EntriesSelect({ pageSize, onChange, label }) {
         aria-label={label}
         className={selectClassName}
       >
-        {PAGE_SIZES.map((size) => (
+        {sizes.map((size) => (
           <option key={size} value={size}>
             {size}
           </option>

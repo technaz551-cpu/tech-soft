@@ -1,6 +1,7 @@
-import { isSundayKey } from "@/features/attendance/sunday";
+import { isWeeklyOffKey } from "@/features/attendance/sunday";
 
 export const FIRST_SALARY_NOTE = "First salary next month";
+export const SALARY_DAY_DIVISOR = 30;
 
 const MONTHS = ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12"];
 
@@ -51,11 +52,26 @@ export function netSalary(amount, extra, deduction) {
   return Math.round(net * 100) / 100;
 }
 
+function holidayTypes(holidays) {
+  const types = new Map();
+  for (const item of holidays || []) {
+    if (typeof item === "string") {
+      if (item) types.set(item, "paid");
+    } else if (item?.date) {
+      types.set(item.date, item.type === "unpaid" ? "unpaid" : "paid");
+    }
+  }
+  return types;
+}
+
 export function calculateSalary({ employee, year, month, records, holidays }) {
   const previous = previousPeriod(year, month);
   const empty = {
     present: 0,
     absent: 0,
+    unmarked: 0,
+    unpaidHoliday: 0,
+    beforeJoining: 0,
     leave: 0,
     halfDay: 0,
     dutyDays: 0,
@@ -74,30 +90,60 @@ export function calculateSalary({ employee, year, month, records, holidays }) {
     return { ...empty, note: FIRST_SALARY_NOTE, firstSalary: true };
   }
 
-  const countedFrom = joining && joining >= periodStart && joining <= periodEnd ? joining : periodStart;
-  const holidayDates = new Set((holidays || []).map((item) => (typeof item === "string" ? item : item?.date)).filter(Boolean));
-  const counts = { present: 0, absent: 0, leave: 0, halfDay: 0 };
-  let dutyDays = 0;
+  const joinedDuringMonth = Boolean(joining && joining > periodStart && joining <= periodEnd);
+  const countedFrom = joinedDuringMonth ? joining : periodStart;
+  const beforeJoining = joinedDuringMonth ? Number(joining.slice(8, 10)) - 1 : 0;
+  const holidayType = holidayTypes(holidays);
+  const byDate = new Map();
   for (const record of records || []) {
     if (employee?.id && record.employeeId && record.employeeId !== employee.id) continue;
     if (!record.date || record.date < countedFrom || record.date > periodEnd) continue;
-    if (record.status === "present") counts.present += 1;
-    else if (record.status === "absent") counts.absent += 1;
-    else if (record.status === "leave") counts.leave += 1;
-    else if (record.status === "half-day") counts.halfDay += 1;
-    if (record.status === "present" && record.dutyApproval === "approved" && (holidayDates.has(record.date) || isSundayKey(record.date))) {
+    byDate.set(record.date, record);
+  }
+
+  const counts = { present: 0, absent: 0, unmarked: 0, unpaidHoliday: 0, leave: 0, halfDay: 0 };
+  let dutyDays = 0;
+  const startDay = Number(countedFrom.slice(8, 10));
+  for (let day = startDay; day <= previous.days; day += 1) {
+    const date = `${previous.key}-${String(day).padStart(2, "0")}`;
+    const record = byDate.get(date);
+    const status = record?.status || "";
+    const offType = holidayType.get(date) || "";
+    const weeklyOff = isWeeklyOffKey(date);
+    if (status === "present" && record?.dutyApproval === "approved" && (offType || weeklyOff)) {
       dutyDays += 1;
     }
+    if (status === "present") {
+      counts.present += 1;
+      continue;
+    }
+    if (status === "leave") {
+      counts.leave += 1;
+      continue;
+    }
+    if (status === "half-day") {
+      counts.halfDay += 1;
+      continue;
+    }
+    if (offType === "unpaid") {
+      counts.unpaidHoliday += 1;
+      continue;
+    }
+    if (offType === "paid" || weeklyOff) continue;
+    if (status === "absent") counts.absent += 1;
+    else counts.unmarked += 1;
   }
 
   const base = monthlySalary(employee);
-  const deducted = counts.absent + counts.halfDay * 0.5;
-  const raw = base - (base / 30) * deducted;
+  const deducted = counts.absent + counts.unmarked + counts.unpaidHoliday + beforeJoining + counts.halfDay * 0.5;
+  const daily = base / SALARY_DAY_DIVISOR;
+  const raw = base - daily * deducted;
   const amount = base > 0 ? Math.max(0, Math.round(raw * 100) / 100) : 0;
-  const dutyPay = base > 0 ? Math.round(dutyDays * (base / 30) * 100) / 100 : 0;
+  const dutyPay = base > 0 ? Math.round(dutyDays * daily * 100) / 100 : 0;
 
   return {
     ...counts,
+    beforeJoining,
     dutyDays,
     dutyPay,
     amount,
