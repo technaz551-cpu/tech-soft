@@ -10,6 +10,8 @@ const MAX_PHOTO_BYTES = 1_500_000;
 export const emptyEmployeeForm = {
   profileImage: "",
   fullName: "",
+  fatherName: "",
+  cnicNumber: "",
   email: "",
   phone: "",
   gender: "",
@@ -18,6 +20,8 @@ export const emptyEmployeeForm = {
   designation: "",
   department: "",
   joiningDate: "",
+  employmentType: "",
+  workLocation: "",
   currentSalary: "",
   incrementSalary: "",
   incrementDate: "",
@@ -28,6 +32,8 @@ export function employeeToForm(employee) {
   return {
     profileImage: employee.profileImage || "",
     fullName: employee.fullName || "",
+    fatherName: employee.fatherName || "",
+    cnicNumber: employee.cnicNumber || "",
     email: employee.email || "",
     phone: employee.phone || "",
     gender: employee.gender || "",
@@ -36,6 +42,8 @@ export function employeeToForm(employee) {
     designation: employee.designation || "",
     department: employee.department || "",
     joiningDate: employee.joiningDate || "",
+    employmentType: employee.employmentType || "",
+    workLocation: employee.workLocation || "",
     currentSalary: amountInput(employee.currentSalary),
     incrementSalary: amountInput(employee.incrementSalary),
     incrementDate: employee.incrementDate || "",
@@ -105,6 +113,8 @@ export default function EmployeeForm({
     onSubmit({
       profileImage: preview,
       fullName: form.get("fullName"),
+      fatherName: form.get("fatherName"),
+      cnicNumber: form.get("cnicNumber"),
       email: form.get("email"),
       phone: form.get("phone"),
       gender: form.get("gender"),
@@ -113,6 +123,8 @@ export default function EmployeeForm({
       designation: form.get("designation"),
       department: form.get("department"),
       joiningDate: form.get("joiningDate"),
+      employmentType: form.get("employmentType"),
+      workLocation: form.get("workLocation"),
       currentSalary,
       incrementSalary,
       incrementDate: form.get("incrementDate"),
@@ -143,6 +155,24 @@ export default function EmployeeForm({
               required
               placeholder="Ayesha Khan"
               defaultValue={initialValues.fullName}
+              className={fieldClassName}
+            />
+          </Field>
+          <Field label="Father name">
+            <input
+              name="fatherName"
+              maxLength={120}
+              placeholder="Father's name"
+              defaultValue={initialValues.fatherName}
+              className={fieldClassName}
+            />
+          </Field>
+          <Field label="CNIC number">
+            <input
+              name="cnicNumber"
+              maxLength={20}
+              placeholder="xxxxx-xxxxxxx-x"
+              defaultValue={initialValues.cnicNumber}
               className={fieldClassName}
             />
           </Field>
@@ -224,6 +254,21 @@ export default function EmployeeForm({
               defaultValue={initialValues.joiningDate}
               className={fieldClassName}
             />
+          </Field>
+          <Field label="Employment type">
+            <select name="employmentType" defaultValue={initialValues.employmentType} className={fieldClassName}>
+              <option value="">Select employment type</option>
+              <option value="full-time">Full-Time</option>
+              <option value="part-time">Part-Time</option>
+            </select>
+          </Field>
+          <Field label="Work location">
+            <select name="workLocation" defaultValue={initialValues.workLocation} className={fieldClassName}>
+              <option value="">Select work location</option>
+              <option value="onsite">Onsite</option>
+              <option value="remote">Remote</option>
+              <option value="hybrid">Hybrid</option>
+            </select>
           </Field>
           <Field label="Status">
             <select

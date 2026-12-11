@@ -6,7 +6,7 @@ export const api = createApi({
     baseUrl: "/api",
     credentials: "include",
   }),
-  tagTypes: ["Attendance", "Income", "Expense", "Budget", "Employee", "Salary", "Holiday", "Organization"],
+  tagTypes: ["Attendance", "Income", "Expense", "Budget", "Employee", "Salary", "Holiday", "Organization", "LetterTemplate"],
   refetchOnFocus: false,
   endpoints: () => ({}),
 });

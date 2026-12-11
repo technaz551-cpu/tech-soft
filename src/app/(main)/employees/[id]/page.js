@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useGetAttendanceQuery } from "@/features/attendance/attendanceApi";
 import DutyReview from "@/features/attendance/DutyReview";
 import { countedStatus, displayAttendance, offDatesInMonth } from "@/features/attendance/display";
@@ -11,11 +11,19 @@ import {
   useDeleteEmployeeMutation,
   useGetEmployeeQuery,
 } from "@/features/employees/employeesApi";
+import { buildEmployeeLetterPdf, employmentTypeLabel, letterFileName, letterTitle, workLocationLabel } from "@/features/employees/employeeLetter";
+import { useGetLetterTemplatesQuery } from "@/features/letters/letterTemplatesApi";
+import { useGetOrganizationQuery } from "@/features/organization/organizationApi";
 import { monthName, previousPeriod } from "@/features/salaries/calculate";
 import { useGetSalariesQuery } from "@/features/salaries/salariesApi";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { apiErrorMessage, formatDisplayDate, localDateKey } from "@/lib/format";
 
+const LETTER_TYPES = [
+  { value: "appointment", label: "Appointment / Offer Letter" },
+  { value: "experience", label: "Experience Letter" },
+  { value: "salary", label: "Salary Certificate" },
+];
 const PAGE_SIZES = [5, 10, 15, 25];
 const ATTENDANCE_PAGE_SIZES = [5, 10, 15, 25, 50];
 const selectClassName =
@@ -43,9 +51,18 @@ export default function EmployeeDetailPage() {
     skip: !id,
   });
   const { data: holidays = [], isLoading: loadingHolidays } = useGetHolidaysQuery();
+  const organizationQuery = useGetOrganizationQuery();
+  const templatesQuery = useGetLetterTemplatesQuery();
   const [deleteEmployee, { isLoading: deleting }] = useDeleteEmployeeMutation();
   const [deleteError, setDeleteError] = useState("");
   const [confirming, setConfirming] = useState(false);
+  const [letterOpen, setLetterOpen] = useState(false);
+  const [letterType, setLetterType] = useState(LETTER_TYPES[0].value);
+  const [letterBusy, setLetterBusy] = useState(false);
+  const [letterError, setLetterError] = useState("");
+  const [letterPreview, setLetterPreview] = useState(null);
+  const letterUrlRef = useRef("");
+  const letterFrameRef = useRef(null);
   const today = localDateKey();
   const [monthKey, setMonthKey] = useState(today.slice(0, 7));
   const [attendancePageSize, setAttendancePageSize] = useState(5);
@@ -63,6 +80,12 @@ export default function EmployeeDetailPage() {
     [attendance, salaries, id, today, holidays],
   );
 
+  useEffect(() => {
+    return () => {
+      if (letterUrlRef.current) URL.revokeObjectURL(letterUrlRef.current);
+    };
+  }, []);
+
   async function confirmDelete() {
     if (!employee) return;
     try {
@@ -73,6 +96,63 @@ export default function EmployeeDetailPage() {
       setDeleteError(apiErrorMessage(deleteFailure, "Could not delete employee"));
       setConfirming(false);
     }
+  }
+
+  async function continueLetter() {
+    if (!employee || letterBusy) return;
+    const type = letterType;
+    setLetterBusy(true);
+    setLetterError("");
+    try {
+      let organization = organizationQuery.data;
+      try {
+        const refreshed = await organizationQuery.refetch();
+        if (refreshed.data) organization = refreshed.data;
+      } catch {
+        // Use the organization already loaded on the page.
+      }
+      let template;
+      try {
+        const refreshedTemplates = await templatesQuery.refetch();
+        template = refreshedTemplates.data?.templates?.find((item) => item.type === type)?.body;
+      } catch {
+        template = templatesQuery.data?.templates?.find((item) => item.type === type)?.body;
+      }
+      const doc = await buildEmployeeLetterPdf({ employee, organization, type, template });
+      const url = URL.createObjectURL(doc.output("blob"));
+      if (letterUrlRef.current) URL.revokeObjectURL(letterUrlRef.current);
+      letterUrlRef.current = url;
+      setLetterPreview({
+        url,
+        fileName: letterFileName(employee, type),
+        doc,
+        title: letterTitle(type),
+        name: employee.fullName,
+      });
+      setLetterOpen(false);
+    } catch {
+      setLetterError("Could not open the letter preview.");
+    } finally {
+      setLetterBusy(false);
+    }
+  }
+
+  function closeLetterPreview() {
+    if (letterUrlRef.current) URL.revokeObjectURL(letterUrlRef.current);
+    letterUrlRef.current = "";
+    setLetterPreview(null);
+  }
+
+  function downloadLetter() {
+    if (!letterPreview) return;
+    letterPreview.doc.save(letterPreview.fileName);
+  }
+
+  function printLetter() {
+    const frame = letterFrameRef.current;
+    if (!frame?.contentWindow) return;
+    frame.contentWindow.focus();
+    frame.contentWindow.print();
   }
 
   if (isLoading) {
@@ -144,6 +224,19 @@ export default function EmployeeDetailPage() {
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              aria-label={`Letter for ${employee.fullName}`}
+              title="Letter"
+              onClick={() => {
+                setLetterType(LETTER_TYPES[0].value);
+                setLetterError("");
+                setLetterOpen(true);
+              }}
+              className="inline-flex items-center rounded-lg border border-theme-border bg-card px-3 py-2 text-sm font-medium text-primary transition hover:bg-sidebar"
+            >
+              Letter
+            </button>
             <Link
               href={`/employees/${employee.id}/edit`}
               aria-label={`Edit ${employee.fullName}`}
@@ -175,6 +268,8 @@ export default function EmployeeDetailPage() {
 
       <div className="grid gap-4 lg:grid-cols-2">
         <InfoCard title="Personal information" subtitle="Contact and identity details.">
+          <Detail label="Father name" value={employee.fatherName || "—"} />
+          <Detail label="CNIC number" value={employee.cnicNumber || "—"} />
           <Detail label="Email" value={employee.email} />
           <Detail label="Phone" value={employee.phone || "—"} />
           <Detail label="Gender" value={formatGender(employee.gender)} />
@@ -185,6 +280,8 @@ export default function EmployeeDetailPage() {
           <Detail label="Designation" value={employee.designation || "—"} />
           <Detail label="Department" value={employee.department || "—"} />
           <Detail label="Joining date" value={formatDisplayDate(employee.joiningDate)} />
+          <Detail label="Employment type" value={employmentTypeLabel(employee.employmentType) || "—"} />
+          <Detail label="Work location" value={workLocationLabel(employee.workLocation) || "—"} />
           <Detail
             label="Status"
             value={employee.status === "active" ? "Active" : "Inactive"}
@@ -483,6 +580,32 @@ export default function EmployeeDetailPage() {
         ) : null}
       </section>
 
+      {letterOpen ? (
+        <LetterDialog
+          name={employee.fullName}
+          type={letterType}
+          error={letterError}
+          pending={letterBusy}
+          onType={setLetterType}
+          onCancel={() => {
+            if (!letterBusy) setLetterOpen(false);
+          }}
+          onContinue={continueLetter}
+        />
+      ) : null}
+
+      {letterPreview ? (
+        <LetterPreview
+          title={letterPreview.title}
+          name={letterPreview.name}
+          url={letterPreview.url}
+          frameRef={letterFrameRef}
+          onClose={closeLetterPreview}
+          onDownload={downloadLetter}
+          onPrint={printLetter}
+        />
+      ) : null}
+
       {confirming ? (
         <ConfirmDialog
           title={`Delete ${employee.fullName}?`}
@@ -495,6 +618,134 @@ export default function EmployeeDetailPage() {
           onConfirm={confirmDelete}
         />
       ) : null}
+    </div>
+  );
+}
+
+function LetterDialog({ name, type, error, pending, onType, onCancel, onContinue }) {
+  useEffect(() => {
+    function onKey(event) {
+      if (event.key === "Escape" && !pending) onCancel();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onCancel, pending]);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center p-4 sm:items-center">
+      <button type="button" aria-label="Cancel" className="absolute inset-0 bg-foreground/40" onClick={onCancel} disabled={pending} />
+      <form
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="letter-dialog-title"
+        className="relative w-full max-w-md overflow-hidden rounded-2xl border border-theme-border bg-card shadow-sm"
+        onSubmit={(event) => {
+          event.preventDefault();
+          onContinue();
+        }}
+      >
+        <div className="bg-[#F5F3FF] px-6 py-4">
+          <h2 id="letter-dialog-title" className="text-lg font-semibold text-foreground">
+            Letter
+          </h2>
+          <p className="mt-1 text-sm text-muted">Choose a letter for {name}.</p>
+        </div>
+        <div className="p-6">
+          <label className="flex flex-col gap-1.5">
+            <span className="text-sm font-medium text-foreground">Letter type</span>
+            <select
+              value={type}
+              onChange={(event) => onType(event.target.value)}
+              disabled={pending}
+              className="w-full rounded-lg border border-theme-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-primary focus:ring-2 focus:ring-primary/30 disabled:opacity-60"
+            >
+              {LETTER_TYPES.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          {error ? (
+            <p className="mt-3 text-sm text-absent" role="alert">
+              {error}
+            </p>
+          ) : null}
+          <div className="mt-6 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={onCancel}
+              disabled={pending}
+              className="rounded-lg border border-theme-border bg-card px-4 py-2 text-sm font-medium text-foreground transition hover:bg-sidebar disabled:opacity-60"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={pending}
+              className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white transition hover:bg-primary-hover disabled:opacity-60"
+            >
+              {pending ? "Opening…" : "Continue"}
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function LetterPreview({ title, name, url, frameRef, onClose, onDownload, onPrint }) {
+  useEffect(() => {
+    function onKey(event) {
+      if (event.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6">
+      <button type="button" aria-label="Close letter" className="absolute inset-0 bg-foreground/40" onClick={onClose} />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="employee-letter-title"
+        className="relative flex h-[min(92vh,920px)] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-theme-border bg-card shadow-sm"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-theme-border bg-[#F5F3FF] px-4 py-3">
+          <div className="min-w-0">
+            <h2 id="employee-letter-title" className="text-lg font-semibold text-foreground">
+              {title}
+            </h2>
+            <p className="truncate text-sm text-muted">{name}</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onDownload}
+              className="rounded-xl bg-primary px-4 py-2 text-sm font-medium text-white transition hover:bg-primary-hover"
+            >
+              Download PDF
+            </button>
+            <button
+              type="button"
+              onClick={onPrint}
+              className="rounded-xl border border-theme-border bg-card px-4 py-2 text-sm font-medium text-foreground transition hover:bg-sidebar"
+            >
+              Print
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close letter"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-theme-border bg-card text-lg text-foreground transition hover:bg-sidebar"
+            >
+              ×
+            </button>
+          </div>
+        </div>
+        <iframe ref={frameRef} title={`${title} for ${name}`} src={url} className="min-h-0 w-full flex-1 bg-white" />
+      </div>
     </div>
   );
 }

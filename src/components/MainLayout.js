@@ -53,6 +53,7 @@ const MENU = [
       { label: "Attendance & Salary Policy", href: "/settings/attendance-salary-policy" },
       { label: "Holidays", href: "/settings/holidays" },
       { label: "Organization Settings", href: "/settings/organization" },
+      { label: "Letter Templates", href: "/settings/letter-templates" },
     ],
   },
 ];
@@ -152,6 +153,11 @@ const PAGE_META = [
     test: (path) => path === "/settings/organization",
     title: "Organization Settings",
     subtitle: "Company profile, currency, and date settings",
+  },
+  {
+    test: (path) => path === "/settings/letter-templates",
+    title: "Letter Templates",
+    subtitle: "Edit employee letter templates",
   },
 ];
 

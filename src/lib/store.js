@@ -8,6 +8,7 @@ import "@/features/expenses/expensesApi";
 import "@/features/budget/budgetApi";
 import "@/features/holidays/holidaysApi";
 import "@/features/organization/organizationApi";
+import "@/features/letters/letterTemplatesApi";
 
 export function makeStore() {
   return configureStore({
