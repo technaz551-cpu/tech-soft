@@ -14,7 +14,7 @@ import {
 import { apiErrorMessage, localDateKey } from "@/lib/format";
 
 const EMPTY_LIST = [];
-const PAGE_SIZES = [5, 10, 15, 25];
+const PAGE_SIZES = [5, 10, 15, 25, 50];
 const MONTHS = [
   { value: "01", label: "January" },
   { value: "02", label: "February" },

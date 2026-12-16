@@ -11,7 +11,7 @@ import { useGetHolidaysQuery } from "@/features/holidays/holidaysApi";
 import { apiErrorMessage, formatDisplayDate, localDateKey } from "@/lib/format";
 
 const EMPTY_LIST = [];
-const PAGE_SIZES = [5, 10, 15, 25];
+const PAGE_SIZES = [5, 10, 15, 25, 50];
 const STATUSES = ["present", "absent", "leave", "half-day"];
 
 const STATUS_META = {

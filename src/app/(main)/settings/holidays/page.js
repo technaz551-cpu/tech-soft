@@ -12,7 +12,7 @@ import {
 } from "@/features/holidays/holidaysApi";
 import { apiErrorMessage, formatDisplayDate, localDateKey } from "@/lib/format";
 
-const PAGE_SIZES = [5, 10, 15, 25];
+const PAGE_SIZES = [5, 10, 15, 25, 50];
 const controlClassName =
   "h-9 rounded-md border border-theme-border bg-card px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-primary";
 const fieldClassName =

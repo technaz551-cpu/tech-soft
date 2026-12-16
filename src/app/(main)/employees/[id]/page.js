@@ -14,7 +14,7 @@ import {
 import { buildEmployeeLetterPdf, employmentTypeLabel, letterFileName, letterTitle, workLocationLabel } from "@/features/employees/employeeLetter";
 import { useGetLetterTemplatesQuery } from "@/features/letters/letterTemplatesApi";
 import { useGetOrganizationQuery } from "@/features/organization/organizationApi";
-import { monthName, previousPeriod } from "@/features/salaries/calculate";
+import { calculateSalary, monthName, netSalary, previousPeriod } from "@/features/salaries/calculate";
 import { useGetSalariesQuery } from "@/features/salaries/salariesApi";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { apiErrorMessage, formatDisplayDate, localDateKey } from "@/lib/format";
@@ -24,7 +24,7 @@ const LETTER_TYPES = [
   { value: "experience", label: "Experience Letter" },
   { value: "salary", label: "Salary Certificate" },
 ];
-const PAGE_SIZES = [5, 10, 15, 25];
+const PAGE_SIZES = [5, 10, 15, 25, 50];
 const ATTENDANCE_PAGE_SIZES = [5, 10, 15, 25, 50];
 const selectClassName =
   "h-9 rounded-md border border-theme-border bg-card px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-primary";
@@ -45,10 +45,11 @@ export default function EmployeeDetailPage() {
   });
   const { data: attendance, isLoading: loadingAttendance } = useGetAttendanceQuery(
     { employeeId: id },
-    { skip: !id },
+    { skip: !id, refetchOnMountOrArgChange: true },
   );
   const { data: salaries, isLoading: loadingSalaries } = useGetSalariesQuery(undefined, {
     skip: !id,
+    refetchOnMountOrArgChange: true,
   });
   const { data: holidays = [], isLoading: loadingHolidays } = useGetHolidaysQuery();
   const organizationQuery = useGetOrganizationQuery();
@@ -69,6 +70,8 @@ export default function EmployeeDetailPage() {
   const [attendancePage, setAttendancePage] = useState(1);
   const [salaryPageSize, setSalaryPageSize] = useState(5);
   const [salaryPage, setSalaryPage] = useState(1);
+  const monthChosen = useRef(false);
+  const seededEmployee = useRef("");
   const monthOptions = useMemo(
     () => monthChoices(
       attendance?.records || [],
@@ -85,6 +88,29 @@ export default function EmployeeDetailPage() {
       if (letterUrlRef.current) URL.revokeObjectURL(letterUrlRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (seededEmployee.current !== id) {
+      monthChosen.current = false;
+      seededEmployee.current = id || "";
+    }
+    if (monthChosen.current || loadingSalaries || !id) return;
+    const mine = (salaries || []).filter((record) => record.employeeId === id);
+    monthChosen.current = true;
+    if (!mine.length) return;
+    const latest = [...mine].sort((left, right) => periodKey(right.year, right.month).localeCompare(periodKey(left.year, left.month)))[0];
+    const attendanceKey = latest.attendanceMonth || previousPeriod(latest.year, latest.month)?.key || "";
+    if (!attendanceKey || attendanceKey === monthKey) return;
+    const [year, month] = monthKey.split("-");
+    const pay = nextMonthKey(year, month);
+    const currentHasSalary = mine.some(
+      (record) => record.attendanceMonth === monthKey || periodKey(record.year, record.month) === pay,
+    );
+    if (currentHasSalary) return;
+    setMonthKey(attendanceKey);
+    setAttendancePage(1);
+    setSalaryPage(1);
+  }, [loadingSalaries, salaries, id, monthKey]);
 
   async function confirmDelete() {
     if (!employee) return;
@@ -180,17 +206,28 @@ export default function EmployeeDetailPage() {
   const payMonth = payKey.slice(5, 7);
   const savedMonthAttendance = history.filter((record) => String(record.date || "").startsWith(monthKey));
   const monthAttendance = attendanceHistory(savedMonthAttendance, monthKey, holidays, employee.joiningDate, today);
+  const salaryRows = [...salaryHistory].sort((left, right) =>
+    periodKey(right.year, right.month).localeCompare(periodKey(left.year, left.month)),
+  );
+  const salaryRecord =
+    salaryRows.find((record) => record.attendanceMonth === monthKey)
+    || salaryRows.find((record) => periodKey(record.year, record.month) === payKey)
+    || null;
+  const calculated = calculateSalary({
+    employee,
+    year: payYear,
+    month: payMonth,
+    records: history,
+    holidays,
+  });
+  const periodCounts = salaryPeriodCounts(salaryRecord, calculated);
   const counts = Object.fromEntries(
     ATTENDANCE_META.map((item) => [
       item.status,
       monthAttendance.filter((record) => countedStatus(record.status, record.date, holidays) === item.status).length,
     ]),
   );
-  const salaryRows = [...salaryHistory].sort((left, right) =>
-    `${right.year}${right.month}`.localeCompare(`${left.year}${left.month}`),
-  );
-  const salaryRecord =
-    salaryRows.find((record) => record.year === payYear && record.month === payMonth) || null;
+  const salaryFigures = salaryCardFigures(salaryRecord);
   const attendancePageCount = Math.max(1, Math.ceil(monthAttendance.length / attendancePageSize));
   const attendancePageNumber = Math.min(attendancePage, attendancePageCount);
   const attendanceStart = monthAttendance.length === 0 ? 0 : (attendancePageNumber - 1) * attendancePageSize;
@@ -311,9 +348,10 @@ export default function EmployeeDetailPage() {
             value={monthKey}
             onChange={(event) => {
               const nextKey = event.target.value;
+              monthChosen.current = true;
               const pay = nextMonthKey(nextKey.slice(0, 4), nextKey.slice(5, 7));
               const index = salaryRows.findIndex(
-                (record) => record.year === pay.slice(0, 4) && record.month === pay.slice(5, 7),
+                (record) => record.attendanceMonth === nextKey || periodKey(record.year, record.month) === pay,
               );
               setMonthKey(nextKey);
               setAttendancePage(1);
@@ -341,7 +379,7 @@ export default function EmployeeDetailPage() {
           </div>
           <p className="text-sm font-medium text-muted">{attendanceLabel}</p>
         </div>
-        <div className="grid gap-3 px-5 pb-5 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 px-5 pb-5 sm:grid-cols-3 xl:grid-cols-6">
           <SummaryTile
             label="Present"
             value={loadingAttendance || loadingHolidays ? "—" : counts.present}
@@ -369,6 +407,20 @@ export default function EmployeeDetailPage() {
             cardClass="border-amber-100 bg-amber-50"
             iconClass="bg-amber-500"
             icon={<ClockIcon />}
+          />
+          <SummaryTile
+            label="Unmarked"
+            value={loadingAttendance || loadingHolidays || loadingSalaries ? "—" : periodCounts.unmarked}
+            cardClass="border-red-100 bg-red-50"
+            iconClass="bg-absent"
+            icon={<UnmarkedIcon />}
+          />
+          <SummaryTile
+            label="Unpaid"
+            value={loadingAttendance || loadingHolidays || loadingSalaries ? "—" : periodCounts.unpaid}
+            cardClass="border-red-100 bg-red-50"
+            iconClass="bg-absent"
+            icon={<UnpaidIcon />}
           />
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3 bg-[#F5F3FF] px-5 py-3">
@@ -447,40 +499,40 @@ export default function EmployeeDetailPage() {
             Based on {attendanceLabel} attendance, paid in {salaryLabel}
           </p>
         </div>
-        <div className="grid gap-3 px-5 pb-5 sm:grid-cols-2 xl:grid-cols-5">
+        <div className="grid grid-cols-2 gap-3 px-5 pb-5 sm:grid-cols-3 xl:grid-cols-5">
           <SummaryTile
             label="Amount"
-            value={loadingSalaries ? "—" : salaryMoney(salaryRecord?.amount)}
+            value={loadingSalaries ? "—" : salaryMoney(salaryFigures?.amount)}
             cardClass="border-primary/15 bg-primary/5"
             iconClass="bg-primary"
             icon={<BagIcon />}
           />
           <SummaryTile
             label="Extra"
-            value={loadingSalaries ? "—" : salaryMoney(salaryRecord?.extra)}
+            value={loadingSalaries ? "—" : salaryMoney(salaryFigures?.extra)}
             cardClass="border-emerald-100 bg-emerald-50"
             iconClass="bg-success"
             icon={<PlusIcon />}
           />
           <SummaryTile
             label="Deduction"
-            value={loadingSalaries ? "—" : salaryMoney(salaryRecord?.deduction)}
+            value={loadingSalaries ? "—" : salaryMoney(salaryFigures?.deduction)}
             cardClass="border-red-100 bg-red-50"
             iconClass="bg-absent"
             icon={<MinusIcon />}
           />
           <SummaryTile
             label="Net Salary"
-            value={loadingSalaries ? "—" : salaryMoney(salaryRecord?.net)}
+            value={loadingSalaries ? "—" : salaryMoney(salaryFigures?.net)}
             cardClass="border-primary/15 bg-primary/5"
             iconClass="bg-primary"
             icon={<CalcIcon />}
           />
           <SummaryTile
             label="Status"
-            value={loadingSalaries ? "—" : salaryStatusLabel(salaryRecord)}
-            cardClass={salaryRecord?.status === "paid" ? "border-emerald-100 bg-emerald-50" : "border-amber-100 bg-amber-50"}
-            iconClass={salaryRecord?.status === "paid" ? "bg-success" : "bg-amber-500"}
+            value={loadingSalaries ? "—" : salaryStatusLabel(salaryFigures)}
+            cardClass={salaryFigures?.status === "paid" ? "border-emerald-100 bg-emerald-50" : "border-amber-100 bg-amber-50"}
+            iconClass={salaryFigures?.status === "paid" ? "bg-success" : "bg-amber-500"}
             icon={<CheckIcon />}
           />
         </div>
@@ -501,56 +553,61 @@ export default function EmployeeDetailPage() {
           <p className="px-5 py-6 text-sm text-muted">No salary records yet.</p>
         ) : null}
         {salaryRows.length > 0 ? (
-          <table className="w-full table-fixed text-left text-sm">
+          <table className="w-full table-fixed text-left text-xs leading-snug">
             <thead className="bg-[#F5F3FF] text-muted">
               <tr className="border-y border-theme-border">
-                <th className="w-[12%] px-3 py-3 font-semibold">Salary Month</th>
-                <th className="w-[6%] px-2 py-3 text-center font-semibold">Present</th>
-                <th className="w-[6%] px-2 py-3 text-center font-semibold">Absent</th>
-                <th className="w-[6%] px-2 py-3 text-center font-semibold">Leave</th>
-                <th className="w-[7%] px-2 py-3 text-center font-semibold">Half Day</th>
-                <th className="w-[11%] px-2 py-3 font-semibold">Amount</th>
-                <th className="w-[10%] px-2 py-3 font-semibold">Extra</th>
-                <th className="w-[11%] px-2 py-3 font-semibold">Deduction</th>
-                <th className="w-[10%] px-2 py-3 font-semibold">Net</th>
-                <th className="w-[8%] px-2 py-3 font-semibold">Status</th>
-                <th className="w-[13%] whitespace-nowrap px-2 py-3 font-semibold">Payment Date</th>
+                <th className="w-[11%] px-1.5 py-2 font-semibold">Salary Month</th>
+                <th className="w-[6%] px-1 py-2 text-center font-semibold">Present</th>
+                <th className="w-[6%] px-1 py-2 text-center font-semibold">Absent</th>
+                <th className="w-[8%] px-1 py-2 text-center font-semibold" title="Unmarked working days">Unmarked</th>
+                <th className="w-[6.5%] px-1 py-2 text-center font-semibold" title="Unpaid holidays">Unpaid</th>
+                <th className="w-[5.5%] px-1 py-2 text-center font-semibold">Leave</th>
+                <th className="w-[6%] px-1 py-2 text-center font-semibold">Half Day</th>
+                <th className="w-[10%] px-1 py-2 font-semibold">Amount</th>
+                <th className="w-[10%] px-1 py-2 font-semibold">Extra</th>
+                <th className="w-[8.5%] px-1 py-2 font-semibold">Deduction</th>
+                <th className="w-[9%] px-1 py-2 font-semibold">Net</th>
+                <th className="w-[7%] px-1 py-2 font-semibold">Status</th>
+                <th className="w-[6.5%] px-1 py-2 font-semibold">Payment Date</th>
               </tr>
             </thead>
             <tbody>
               {salaryPageRows.map((record) => {
                 const selected = record.year === payYear && record.month === payMonth;
                 const worked = salaryAttendanceLabel(record);
+                const counted = historyCounts(record, employee, history, holidays, !loadingAttendance && !loadingHolidays);
                 return (
                   <tr
                     key={record.id}
                     className={selected ? "border-b border-theme-border bg-[#F5F3FF] last:border-b-0" : "border-b border-theme-border last:border-b-0"}
                   >
-                    <td className="px-3 py-3">
+                    <td className="px-1.5 py-2">
                       <p className="font-medium text-foreground">
                         {monthName(record.month)} {record.year}
                       </p>
-                      {worked ? <p className="text-xs text-muted">Attendance: {worked}</p> : null}
+                      {worked ? <p className="text-[11px] text-muted">Attendance: {worked}</p> : null}
                       {record.note ? (
-                        <p className="truncate text-xs text-muted" title={record.note}>
+                        <p className="truncate text-[11px] text-muted" title={record.note}>
                           {record.note}
                         </p>
                       ) : null}
                     </td>
-                    <td className="px-2 py-3 text-center text-foreground">{record.present}</td>
-                    <td className="px-2 py-3 text-center text-foreground">{record.absent}</td>
-                    <td className="px-2 py-3 text-center text-foreground">{record.leave}</td>
-                    <td className="px-2 py-3 text-center text-foreground">{record.halfDay}</td>
-                    <td className="px-2 py-3 text-foreground">{formatMoney(record.amount)}</td>
-                    <td className="px-2 py-3 text-foreground">
+                    <td className="px-1 py-2 text-center text-foreground">{record.present}</td>
+                    <td className="px-1 py-2 text-center text-foreground">{record.absent}</td>
+                    <td className="px-1 py-2 text-center text-absent">{counted.unmarked}</td>
+                    <td className="px-1 py-2 text-center text-absent">{counted.unpaid}</td>
+                    <td className="px-1 py-2 text-center text-foreground">{record.leave}</td>
+                    <td className="px-1 py-2 text-center text-foreground">{record.halfDay}</td>
+                    <td className="break-words px-1 py-2 text-foreground">{formatMoney(record.amount)}</td>
+                    <td className="break-words px-1 py-2 text-foreground">
                       <p>{formatMoney(record.extra)}</p>
                       {record.dutyPay > 0 ? (
-                        <p className="text-xs whitespace-nowrap text-success">Duty {formatMoney(record.dutyPay)}</p>
+                        <p className="text-[11px] text-success">Duty {formatMoney(record.dutyPay)}</p>
                       ) : null}
                     </td>
-                    <td className="px-2 py-3 text-foreground">{formatMoney(record.deduction)}</td>
-                    <td className="px-2 py-3 font-medium text-foreground">{formatMoney(record.net)}</td>
-                    <td className="px-2 py-3">
+                    <td className="break-words px-1 py-2 text-foreground">{formatMoney(record.deduction)}</td>
+                    <td className="break-words px-1 py-2 font-medium text-foreground">{formatMoney(record.net)}</td>
+                    <td className="px-1 py-2">
                       <span
                         className={
                           record.status === "paid"
@@ -561,7 +618,7 @@ export default function EmployeeDetailPage() {
                         {record.status === "paid" ? "Paid" : "Pending"}
                       </span>
                     </td>
-                    <td className="whitespace-nowrap px-2 py-3 text-foreground">{formatDisplayDate(record.paymentDate)}</td>
+                    <td className="break-words px-1 py-2 text-foreground">{formatDisplayDate(record.paymentDate)}</td>
                   </tr>
                 );
               })}
@@ -807,13 +864,15 @@ function InfoCard({ title, subtitle, children }) {
 
 function SummaryTile({ label, value, cardClass, iconClass, icon }) {
   return (
-    <article className={`flex items-center gap-3 rounded-xl border px-4 py-3 ${cardClass}`}>
-      <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white ${iconClass}`}>
+    <article className={`flex items-center gap-2.5 rounded-xl border px-3 py-3 ${cardClass}`}>
+      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white ${iconClass}`}>
         {icon}
       </span>
       <div className="min-w-0">
-        <p className="text-sm text-muted">{label}</p>
-        <p className="truncate text-xl font-semibold text-foreground">{value}</p>
+        <p className="truncate text-xs text-muted">{label}</p>
+        <p className="truncate text-lg font-semibold text-foreground" title={String(value)}>
+          {value}
+        </p>
       </div>
     </article>
   );
@@ -908,9 +967,63 @@ function PagerButton({ children, disabled, onClick }) {
   );
 }
 
+function historyCounts(record, employee, attendanceRecords, holidays, attendanceReady) {
+  const locked = record.status === "paid" || record.adjusted === true;
+  if (locked || !attendanceReady) {
+    return {
+      unmarked: Number(record.unmarked) || 0,
+      unpaid: Number(record.unpaidHoliday) || 0,
+    };
+  }
+  const calculated = calculateSalary({
+    employee,
+    year: record.year,
+    month: record.month,
+    records: attendanceRecords,
+    holidays,
+  });
+  return {
+    unmarked: Number(calculated.unmarked) || 0,
+    unpaid: Number(calculated.unpaidHoliday) || 0,
+  };
+}
+
+function salaryPeriodCounts(record, calculated) {
+  const locked = record && (record.status === "paid" || record.adjusted === true);
+  if (locked) {
+    return {
+      unmarked: Number(record.unmarked) || 0,
+      unpaid: Number(record.unpaidHoliday) || 0,
+    };
+  }
+  return {
+    unmarked: Number(calculated.unmarked) || 0,
+    unpaid: Number(calculated.unpaidHoliday) || 0,
+  };
+}
+
 function salaryStatusLabel(record) {
   if (!record) return "—";
   return record.status === "paid" ? "Paid" : "Pending";
+}
+
+function salaryCardFigures(record) {
+  if (!record) return null;
+  const amount = Number(record.amount) || 0;
+  const extra = (Number(record.extra) || 0) + (Number(record.dutyPay) || 0);
+  const deduction = Number(record.deduction) || 0;
+  return {
+    amount,
+    extra,
+    deduction,
+    net: record.net == null ? netSalary(amount, extra, deduction) : Number(record.net) || 0,
+    status: record.status === "paid" ? "paid" : "pending",
+  };
+}
+
+function periodKey(year, month) {
+  const monthNumber = String(month || "").padStart(2, "0");
+  return `${year}-${monthNumber}`;
 }
 
 function salaryAttendanceLabel(record) {
@@ -960,6 +1073,24 @@ function CrossIcon() {
     <Glyph>
       <circle cx="12" cy="12" r="8" />
       <path strokeLinecap="round" d="M9 9l6 6M15 9l-6 6" />
+    </Glyph>
+  );
+}
+
+function UnmarkedIcon() {
+  return (
+    <Glyph>
+      <circle cx="12" cy="12" r="8" />
+      <path strokeLinecap="round" d="M8.5 12h7" />
+    </Glyph>
+  );
+}
+
+function UnpaidIcon() {
+  return (
+    <Glyph>
+      <rect x="4" y="5" width="16" height="14" rx="2" />
+      <path strokeLinecap="round" d="M8 3.5v3M16 3.5v3M4 9h16M8 14l8 4M16 14l-8 4" />
     </Glyph>
   );
 }

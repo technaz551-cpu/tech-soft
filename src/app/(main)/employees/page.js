@@ -12,7 +12,7 @@ import { apiErrorMessage, formatDisplayDate } from "@/lib/format";
 const controlClassName =
   "h-9 rounded-md border border-theme-border bg-card px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-primary";
 
-const PAGE_SIZES = [5, 10, 25, 50];
+const PAGE_SIZES = [5, 10, 15, 25, 50];
 
 export default function EmployeesPage() {
   const { data: employees = [], isLoading, isError, error } = useGetEmployeesQuery();

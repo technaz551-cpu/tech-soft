@@ -13,7 +13,7 @@ import ConfirmDialog from "@/components/ConfirmDialog";
 import { INCOME_CATEGORIES } from "@/features/income/categories";
 
 const EMPTY_LIST = [];
-const PAGE_SIZES = [5, 10, 15, 25];
+const PAGE_SIZES = [5, 10, 15, 25, 50];
 const MONTHS = [
   { value: "01", label: "January" },
   { value: "02", label: "February" },

@@ -3,11 +3,14 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useGetAttendanceQuery } from "@/features/attendance/attendanceApi";
+import { calendarKind, displayAttendance } from "@/features/attendance/display";
+import { isWeeklyOffKey } from "@/features/attendance/sunday";
 import { useGetEmployeesQuery } from "@/features/employees/employeesApi";
+import { useGetHolidaysQuery } from "@/features/holidays/holidaysApi";
 import { apiErrorMessage, localDateKey } from "@/lib/format";
 
 const EMPTY_LIST = [];
-const PAGE_SIZES = [5, 10, 15, 25];
+const PAGE_SIZES = [5, 10, 15, 25, 50];
 const MONTHS = [
   { value: "01", label: "January" },
   { value: "02", label: "February" },
@@ -23,12 +26,22 @@ const MONTHS = [
   { value: "12", label: "December" },
 ];
 
+// Cards shown after "Average attendance" and "Employees".
 const STATUS_CARDS = [
   { key: "present", label: "Present", tone: "text-success" },
   { key: "absent", label: "Absent", tone: "text-absent" },
+  { key: "unmarked", label: "Unmarked", tone: "text-muted" },
   { key: "leave", label: "Leave", tone: "text-amber-700" },
   { key: "half-day", label: "Half day", tone: "text-sky-700" },
+  { key: "weekly-off", label: "Weekly off", tone: "text-foreground" },
+  { key: "paid-holiday", label: "Paid holidays", tone: "text-success" },
+  { key: "unpaid-holiday", label: "Unpaid", tone: "text-absent" },
+  { key: "holiday-duty", label: "Holiday duty", tone: "text-primary" },
+  { key: "weekly-off-duty", label: "Weekly off duty", tone: "text-primary" },
 ];
+
+// Cards shown in the summary panel (other statuses are still counted, just not shown).
+const SUMMARY_KEYS = ["present", "absent", "unmarked", "leave", "half-day", "unpaid-holiday"];
 
 const controlClassName =
   "h-9 rounded-md border border-theme-border bg-card px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-primary";
@@ -44,7 +57,116 @@ function attendanceRate(counts) {
 }
 
 function emptyCounts() {
-  return { present: 0, absent: 0, leave: 0, "half-day": 0 };
+  const counts = {};
+  STATUS_CARDS.forEach((item) => {
+    counts[item.key] = 0;
+  });
+  return counts;
+}
+
+function holidayTypes(holidays) {
+  const types = new Map();
+  for (const item of holidays || []) {
+    if (typeof item === "string") {
+      if (item) types.set(item, "paid");
+    } else if (item?.date) {
+      types.set(item.date, item.type === "unpaid" ? "unpaid" : "paid");
+    }
+  }
+  return types;
+}
+
+function reportMonthCounts(employee, records, holidays, monthKey, today) {
+  const counts = emptyCounts();
+  const year = Number(monthKey.slice(0, 4));
+  const month = Number(monthKey.slice(5, 7));
+  if (!year || month < 1 || month > 12) return counts;
+
+  const last = new Date(year, month, 0).getDate();
+  const periodStart = `${monthKey}-01`;
+  const periodEnd = `${monthKey}-${String(last).padStart(2, "0")}`;
+  const joining = String(employee?.joiningDate || "");
+  if (joining && joining > periodEnd) return counts;
+
+  const countedFrom =
+    joining && joining >= periodStart && joining <= periodEnd ? joining : periodStart;
+  const holidayType = holidayTypes(holidays);
+
+  const byDate = new Map();
+  for (const record of records) {
+    if (record.employeeId !== employee.id) continue;
+    if (!record.date || record.date < countedFrom || record.date > periodEnd) continue;
+    byDate.set(record.date, record);
+  }
+
+  const startDay = Number(countedFrom.slice(8, 10));
+  for (let day = startDay; day <= last; day += 1) {
+    const date = `${monthKey}-${String(day).padStart(2, "0")}`;
+    if (today && date > today) continue;
+
+    const record = byDate.get(date);
+    const status = record?.status || "";
+    const offType = holidayType.get(date) || "";
+    const weeklyOff = isWeeklyOffKey(date);
+    const { kind } = calendarKind(date, holidays);
+
+    if (status === "present" && record?.dutyApproval === "approved") {
+      if (offType) counts["holiday-duty"] += 1;
+      else if (weeklyOff) counts["weekly-off-duty"] += 1;
+    }
+
+    const shown = displayAttendance(status, date, holidays);
+    if (shown?.label === "Weekly Off") {
+      counts["weekly-off"] += 1;
+      continue;
+    }
+
+    if (kind === "holiday") {
+      if (offType === "unpaid") {
+        if (status === "present") {
+          counts.present += 1;
+          continue;
+        }
+        if (status === "leave") {
+          counts.leave += 1;
+          continue;
+        }
+        if (status === "half-day") {
+          counts["half-day"] += 1;
+          continue;
+        }
+        counts["unpaid-holiday"] += 1;
+        continue;
+      }
+      if (status === "present") {
+        counts.present += 1;
+        continue;
+      }
+      if (status === "leave") {
+        counts.leave += 1;
+        continue;
+      }
+      if (status === "half-day") {
+        counts["half-day"] += 1;
+        continue;
+      }
+      counts["paid-holiday"] += 1;
+      continue;
+    }
+
+    if (weeklyOff) {
+      counts["weekly-off"] += 1;
+      continue;
+    }
+
+    if (status === "present") counts.present += 1;
+    else if (status === "leave") counts.leave += 1;
+    else if (status === "half-day") counts["half-day"] += 1;
+    else if (status === "absent") counts.absent += 1;
+    else counts.unmarked += 1;
+  }
+
+  return counts;
 }
 
 export default function EmployeeAttendanceReportPage() {
@@ -73,19 +195,16 @@ export default function EmployeeAttendanceReportPage() {
     isError: attendanceFailed,
     error: attendanceError,
   } = useGetAttendanceQuery({ month: monthKey });
+  const { data: holidays = EMPTY_LIST, isLoading: loadingHolidays } = useGetHolidaysQuery();
 
   const employees = employeeData ?? EMPTY_LIST;
   const records = attendance?.records ?? EMPTY_LIST;
-  const loading = loadingEmployees || loadingAttendance;
+  const loading = loadingEmployees || loadingAttendance || loadingHolidays;
 
   const rows = useMemo(() => {
     return employees
       .map((employee) => {
-        const counts = emptyCounts();
-        records.forEach((record) => {
-          if (record.employeeId !== employee.id || !Object.hasOwn(counts, record.status)) return;
-          counts[record.status] += 1;
-        });
+        const counts = reportMonthCounts(employee, records, holidays, monthKey, today);
         return {
           id: employee.id,
           name: employee.fullName,
@@ -96,7 +215,7 @@ export default function EmployeeAttendanceReportPage() {
         };
       })
       .sort((left, right) => left.name.localeCompare(right.name));
-  }, [employees, records]);
+  }, [employees, records, holidays, monthKey, today]);
 
   const visible = useMemo(() => {
     const term = query.trim().toLowerCase();
@@ -148,29 +267,26 @@ export default function EmployeeAttendanceReportPage() {
         </p>
       </header>
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
         <SummaryCard
           label="Average attendance"
           period={`${monthLabel} ${year}`}
           value={loading ? "—" : totals.average === null ? "—" : `${totals.average}%`}
           tone="text-primary"
-          note="Across employees with marked days"
         />
         <SummaryCard
           label="Employees"
           period={`${monthLabel} ${year}`}
           value={loading ? "—" : String(rows.length)}
           tone="text-foreground"
-          note="People included in this report"
         />
-        {STATUS_CARDS.map((item) => (
+        {STATUS_CARDS.filter((item) => SUMMARY_KEYS.includes(item.key)).map((item) => (
           <SummaryCard
             key={item.key}
             label={item.label}
             period={`${monthLabel} ${year}`}
             value={loading ? "—" : String(totals.counts[item.key])}
             tone={item.tone}
-            note="Marked days this month"
           />
         ))}
       </div>
@@ -259,48 +375,58 @@ export default function EmployeeAttendanceReportPage() {
         ) : null}
 
         {visible.length > 0 ? (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[860px] text-left text-sm">
-              <thead className="text-xs tracking-wide text-muted uppercase">
-                <tr className="border-b border-theme-border">
-                  <th className="px-4 py-3 font-semibold">S.No</th>
-                  <th className="px-4 py-3 font-semibold">Employee</th>
-                  <th className="px-4 py-3 font-semibold">Department</th>
-                  <th className="px-4 py-3 font-semibold">Present</th>
-                  <th className="px-4 py-3 font-semibold">Absent</th>
-                  <th className="px-4 py-3 font-semibold">Leave</th>
-                  <th className="px-4 py-3 font-semibold">Half day</th>
-                  <th className="px-4 py-3 font-semibold">Attendance</th>
-                </tr>
-              </thead>
-              <tbody>
-                {pageRows.map((row, index) => (
-                  <tr key={row.id} className="border-b border-theme-border last:border-b-0">
-                    <td className="px-4 py-3 text-muted">{startIndex + index + 1}</td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-3">
-                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">
-                          {initials(row.name)}
-                        </span>
-                        <div className="min-w-0">
-                          <p className="truncate font-medium text-foreground">{row.name}</p>
-                          <p className="truncate text-xs text-muted">{row.designation || "No designation"}</p>
-                        </div>
+          <table className="w-full table-fixed text-left text-xs leading-snug">
+            <thead className="text-[10px] tracking-wide text-muted uppercase">
+              <tr className="border-b border-theme-border">
+                <th className="w-[4%] px-1 py-2 font-semibold">S.No</th>
+                <th className="w-[18%] px-1.5 py-2 font-semibold">Employee</th>
+                <th className="w-[8%] px-1 py-2 font-semibold">Department</th>
+                <th className="w-[5%] px-0.5 py-2 text-center font-semibold">Present</th>
+                <th className="w-[5%] px-0.5 py-2 text-center font-semibold">Absent</th>
+                <th className="w-[4.5%] px-0.5 py-2 text-center font-semibold">Leave</th>
+                <th className="w-[5%] px-0.5 py-2 text-center font-semibold">Half day</th>
+                <th className="w-[5%] px-0.5 py-2 text-center font-semibold">Unmarked</th>
+                <th className="w-[5.5%] px-0.5 py-2 text-center font-semibold">Weekly Off</th>
+                <th className="w-[6%] px-0.5 py-2 text-center font-semibold leading-tight">Paid Holidays</th>
+                <th className="w-[6.5%] px-0.5 py-2 text-center font-semibold leading-tight">Unpaid Holidays</th>
+                <th className="w-[5.5%] px-0.5 py-2 text-center font-semibold leading-tight">Holiday Duty</th>
+                <th className="w-[6%] px-0.5 py-2 text-center font-semibold leading-tight">Weekly Off Duty</th>
+                <th className="w-[11.5%] px-1 py-2 font-semibold">Attendance</th>
+              </tr>
+            </thead>
+            <tbody>
+              {pageRows.map((row, index) => (
+                <tr key={row.id} className="border-b border-theme-border last:border-b-0">
+                  <td className="px-1 py-2 text-muted">{startIndex + index + 1}</td>
+                  <td className="px-1.5 py-2">
+                    <div className="flex items-center gap-2">
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[10px] font-semibold text-primary">
+                        {initials(row.name)}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate font-medium text-foreground">{row.name}</p>
+                        <p className="truncate text-[11px] text-muted">{row.designation || "No designation"}</p>
                       </div>
-                    </td>
-                    <td className="px-4 py-3 text-foreground">{row.department || "—"}</td>
-                    <td className="px-4 py-3 font-medium text-success">{row.counts.present}</td>
-                    <td className="px-4 py-3 font-medium text-absent">{row.counts.absent}</td>
-                    <td className="px-4 py-3 font-medium text-amber-700">{row.counts.leave}</td>
-                    <td className="px-4 py-3 font-medium text-sky-700">{row.counts["half-day"]}</td>
-                    <td className="px-4 py-3">
-                      <Percentage value={row.percentage} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                    </div>
+                  </td>
+                  <td className="truncate px-1 py-2 text-foreground">{row.department || "—"}</td>
+                  <td className="px-0.5 py-2 text-center font-medium text-success">{row.counts.present}</td>
+                  <td className="px-0.5 py-2 text-center font-medium text-absent">{row.counts.absent}</td>
+                  <td className="px-0.5 py-2 text-center font-medium text-amber-700">{row.counts.leave}</td>
+                  <td className="px-0.5 py-2 text-center font-medium text-sky-700">{row.counts["half-day"]}</td>
+                  <td className="px-0.5 py-2 text-center font-medium text-muted">{row.counts.unmarked}</td>
+                  <td className="px-0.5 py-2 text-center font-medium text-foreground">{row.counts["weekly-off"]}</td>
+                  <td className="px-0.5 py-2 text-center font-medium text-success">{row.counts["paid-holiday"]}</td>
+                  <td className="px-0.5 py-2 text-center font-medium text-absent">{row.counts["unpaid-holiday"]}</td>
+                  <td className="px-0.5 py-2 text-center font-medium text-primary">{row.counts["holiday-duty"]}</td>
+                  <td className="px-0.5 py-2 text-center font-medium text-primary">{row.counts["weekly-off-duty"]}</td>
+                  <td className="px-1 py-2">
+                    <Percentage value={row.percentage} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         ) : null}
 
         <div className="flex flex-col gap-3 border-t border-theme-border px-4 py-3.5 text-sm text-muted sm:flex-row sm:items-center sm:justify-between">
@@ -339,27 +465,26 @@ export default function EmployeeAttendanceReportPage() {
   );
 }
 
-function SummaryCard({ label, period, value, tone, note }) {
+function SummaryCard({ label, period, value, tone }) {
   return (
-    <article className="rounded-xl border border-theme-border bg-card px-5 py-4 shadow-sm">
-      <p className="text-xs font-semibold tracking-wide text-muted uppercase">{label}</p>
-      <p className="mt-1 text-sm text-muted">{period}</p>
-      <p className={`mt-1 text-3xl font-semibold ${tone}`}>{value}</p>
-      <p className="mt-1 text-xs text-muted">{note}</p>
+    <article className="rounded-xl border border-theme-border bg-card px-4 py-3 shadow-sm">
+      <p className="truncate text-xs font-semibold tracking-wide text-muted uppercase">{label}</p>
+      <p className={`mt-1 text-2xl font-semibold ${tone}`}>{value}</p>
+      <p className="mt-0.5 truncate text-xs text-muted">{period}</p>
     </article>
   );
 }
 
 function Percentage({ value }) {
   if (value === null) {
-    return <span className="text-sm text-muted">—</span>;
+    return <span className="text-xs text-muted">—</span>;
   }
   return (
-    <div className="flex items-center gap-3">
-      <div className="h-2 w-24 overflow-hidden rounded-full bg-sidebar">
+    <div className="flex min-w-0 items-center gap-1.5">
+      <div className="h-1.5 min-w-0 flex-1 max-w-14 overflow-hidden rounded-full bg-sidebar">
         <div className="h-full rounded-full bg-primary" style={{ width: `${value}%` }} />
       </div>
-      <span className="text-sm font-medium text-foreground">{value}%</span>
+      <span className="shrink-0 text-xs font-medium text-foreground">{value}%</span>
     </div>
   );
 }
