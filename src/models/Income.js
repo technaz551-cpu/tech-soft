@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import { INCOME_CATEGORIES } from "@/features/income/categories";
+import { INCOME_CURRENCIES, INCOME_CURRENCY_DEFAULT, normalizeIncomeCurrency } from "@/features/income/currencies";
 
 const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
 const MONTH_KEY = /^\d{4}-\d{2}$/;
@@ -15,6 +16,7 @@ const incomeSchema = new mongoose.Schema(
       default: "",
     },
     amount: { type: Number, required: true, min: 0 },
+    currency: { type: String, enum: INCOME_CURRENCIES, default: INCOME_CURRENCY_DEFAULT },
     date: { type: String, required: true },
     recurring: { type: Boolean, default: false },
     description: { type: String, default: "", trim: true },
@@ -51,6 +53,7 @@ export function serializeIncome(doc) {
     title: income.title,
     category: income.category || "",
     amount: income.amount ?? 0,
+    currency: normalizeIncomeCurrency(income.currency),
     date: income.date || "",
     recurring: Boolean(income.recurring),
     description: income.description || "",
@@ -88,6 +91,7 @@ function entryFields(data, extras) {
     title: data.title,
     category: data.category,
     amount: data.amount,
+    currency: data.currency,
     date: data.date,
     recurring: data.recurring,
     description: data.description,
@@ -140,7 +144,9 @@ export function parseIncomeInput(body) {
   if (!DATE_KEY.test(date)) reject("Date must be YYYY-MM-DD", 400);
   if (description.length > 500) reject("Description must be 500 characters or fewer", 400);
 
-  return { clientName, title, category, amount, date, recurring, description, status };
+  const currency = normalizeIncomeCurrency(body?.currency);
+
+  return { clientName, title, category, amount, date, recurring, description, status, currency };
 }
 
 async function backfillRecurringSeries() {
@@ -157,6 +163,7 @@ async function backfillRecurringSeries() {
       title: entry.title,
       category: entry.category || "",
       amount: entry.amount,
+      currency: normalizeIncomeCurrency(entry.currency),
       date: entry.date,
       recurring: true,
       description: entry.description || "",
@@ -195,6 +202,7 @@ export async function ensureRecurringMonth(month) {
         title: template.title,
         category: template.category || "",
         amount: template.amount,
+        currency: normalizeIncomeCurrency(template.currency),
         date: dateInMonth(template.date, month),
         recurring: true,
         description: template.description || "",
@@ -287,6 +295,7 @@ export async function updateIncomeRecord(id, data) {
       template.title = data.title;
       template.category = data.category;
       template.amount = data.amount;
+      template.currency = data.currency;
       template.date = data.date;
       template.description = data.description;
       template.occurrenceMonth = occurrenceMonth;
@@ -311,6 +320,7 @@ export async function updateIncomeRecord(id, data) {
   existing.title = data.title;
   existing.category = data.category;
   existing.amount = data.amount;
+  existing.currency = data.currency;
   existing.date = data.date;
   existing.recurring = data.recurring;
   existing.description = data.description;

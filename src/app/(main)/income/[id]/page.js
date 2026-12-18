@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { INCOME_CATEGORIES } from "@/features/income/categories";
+import { INCOME_CURRENCIES, INCOME_CURRENCY_DEFAULT, normalizeIncomeCurrency } from "@/features/income/currencies";
 import {
   useDeleteIncomeMutation,
   useGetIncomeByIdQuery,
@@ -48,6 +49,7 @@ export default function IncomeDetailPage() {
         title: values.title,
         category: values.category,
         amount: values.amount,
+        currency: values.currency,
         date: values.date,
         recurring: values.recurring === "yes",
         status: values.status === "pending" ? "pending" : "received",
@@ -211,6 +213,7 @@ function IncomeEditDialog({ record, pending, error, onClose, onSubmit }) {
       title: form.get("title"),
       category: form.get("category"),
       amount: form.get("amount"),
+      currency: form.get("currency"),
       date: form.get("date"),
       recurring: form.get("recurring"),
       status: form.get("status"),
@@ -261,6 +264,20 @@ function IncomeEditDialog({ record, pending, error, onClose, onSubmit }) {
               defaultValue={record.amount}
               className={fieldClassName}
             />
+          </Field>
+          <Field label="Currency" required>
+            <select
+              name="currency"
+              required
+              defaultValue={normalizeIncomeCurrency(record.currency)}
+              className={fieldClassName}
+            >
+              {INCOME_CURRENCIES.map((code) => (
+                <option key={code} value={code}>
+                  {code}
+                </option>
+              ))}
+            </select>
           </Field>
           <Field label="Date" required>
             <input name="date" type="date" required defaultValue={record.date} className={fieldClassName} />

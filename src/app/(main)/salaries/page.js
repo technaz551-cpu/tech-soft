@@ -39,10 +39,10 @@ const controlClassName =
   "h-9 rounded-md border border-theme-border bg-card px-3 text-sm text-foreground outline-none focus:ring-2 focus:ring-primary";
 
 const cellInputClassName =
-  "h-8 w-[4.5rem] rounded-md border border-theme-border bg-background px-2 text-sm text-foreground outline-none focus:border-primary focus:bg-card focus:ring-2 focus:ring-primary/30 disabled:opacity-50";
+  "h-7 w-full max-w-[3.75rem] rounded-md border border-theme-border bg-background px-1.5 text-xs text-foreground outline-none focus:border-primary focus:bg-card focus:ring-2 focus:ring-primary/30 disabled:opacity-50";
 
 const iconButtonClassName =
-  "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border transition disabled:opacity-40";
+  "inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition disabled:opacity-40";
 
 function money(amount) {
   return new Intl.NumberFormat("en-PK", {
@@ -623,27 +623,26 @@ export default function SalariesPage() {
         ) : null}
 
         {pageRows.length > 0 ? (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-[13px]">
-              <thead className="text-[10px] tracking-wide whitespace-nowrap text-muted uppercase">
+            <table className="w-full table-fixed text-left text-xs leading-snug">
+              <thead className="text-[10px] tracking-wide text-muted uppercase">
                 <tr className="border-b border-theme-border">
-                  <th className="px-3 py-2.5 font-semibold">Employee</th>
-                  <th className="px-1 py-2.5 font-semibold">Present</th>
-                  <th className="px-1 py-2.5 font-semibold">Absent</th>
-                  <th className="px-1 py-2.5 font-semibold" title="Unmarked working days">
+                  <th className="w-[13%] px-2 py-2 font-semibold">Employee</th>
+                  <th className="w-[4.5%] px-0.5 py-2 text-center font-semibold">Present</th>
+                  <th className="w-[4.5%] px-0.5 py-2 text-center font-semibold">Absent</th>
+                  <th className="w-[5.5%] px-0.5 py-2 text-center font-semibold leading-tight" title="Unmarked working days">
                     Unmarked
                   </th>
-                  <th className="px-1 py-2.5 font-semibold" title="Unpaid holidays">
+                  <th className="w-[5%] px-0.5 py-2 text-center font-semibold leading-tight" title="Unpaid holidays">
                     Unpaid
                   </th>
-                  <th className="px-1 py-2.5 font-semibold">Leave</th>
-                  <th className="px-1 py-2.5 font-semibold">Half</th>
-                  <th className="px-1.5 py-2.5 font-semibold">Amount</th>
-                  <th className="px-1.5 py-2.5 font-semibold">Extra</th>
-                  <th className="px-1.5 py-2.5 font-semibold">Deduction</th>
-                  <th className="px-1.5 py-2.5 font-semibold">Net Salary</th>
-                  <th className="px-1.5 py-2.5 font-semibold">Status</th>
-                  <th className="px-1.5 py-2.5 font-semibold">Actions</th>
+                  <th className="w-[4%] px-0.5 py-2 text-center font-semibold">Leave</th>
+                  <th className="w-[4%] px-0.5 py-2 text-center font-semibold">Half</th>
+                  <th className="w-[8%] px-1 py-2 font-semibold">Amount</th>
+                  <th className="w-[9%] px-1 py-2 font-semibold">Extra</th>
+                  <th className="w-[8%] px-1 py-2 font-semibold">Deduction</th>
+                  <th className="w-[8%] px-1 py-2 font-semibold leading-tight">Net Salary</th>
+                  <th className="w-[7%] px-1 py-2 font-semibold">Status</th>
+                  <th className="w-[19%] px-1 py-2 font-semibold">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -652,12 +651,17 @@ export default function SalariesPage() {
                   const locked = busy || row.amount == null || row.noSalary;
                   return (
                     <tr key={row.employee.id} className="border-b border-theme-border last:border-b-0">
-                      <td className="px-3 py-2.5">
-                        <p className="max-w-[8.5rem] truncate font-medium text-foreground">{row.employee.fullName}</p>
-                        <p className="max-w-[8.5rem] truncate text-xs text-muted">
+                      <td className="px-2 py-2">
+                        <p className="truncate font-medium text-foreground" title={row.employee.fullName}>
+                          {row.employee.fullName}
+                        </p>
+                        <p
+                          className="truncate text-[11px] text-muted"
+                          title={[row.employee.designation, row.employee.department].filter(Boolean).join(" · ") || "—"}
+                        >
                           {[row.employee.designation, row.employee.department].filter(Boolean).join(" · ") || "—"}
                         </p>
-                        {row.noSalary ? <p className="text-xs text-muted">First salary next month</p> : null}
+                        {row.noSalary ? <p className="text-[11px] leading-tight text-muted">First salary next month</p> : null}
                       </td>
                       <CountCell value={row.present} tone="text-success" />
                       <CountCell value={row.absent} tone="text-absent" />
@@ -665,15 +669,15 @@ export default function SalariesPage() {
                       <CountCell value={row.unpaidHoliday} tone="text-absent" />
                       <CountCell value={row.leave} tone="text-amber-700" />
                       <CountCell value={row.halfDay} tone="text-sky-700" />
-                      <td className="px-1.5 py-2.5 font-medium whitespace-nowrap text-foreground">
-                        <div className="flex items-center gap-1.5">
-                          <span>{row.amount == null ? "—" : money(row.amount)}</span>
+                      <td className="px-1 py-2 tabular-nums">
+                        <div className="flex flex-col gap-0.5">
+                          <span className="font-medium text-foreground">{row.amount == null ? "—" : money(row.amount)}</span>
                           {row.adjusted ? <AdjustedBadge /> : null}
                         </div>
                       </td>
-                      <td className="px-1.5 py-2.5">
+                      <td className="px-1 py-2 tabular-nums">
                         {row.paid ? (
-                          <span className="whitespace-nowrap text-foreground">{money(row.extra)}</span>
+                          <span className="text-foreground">{money(row.extra)}</span>
                         ) : (
                           <input
                             type="number"
@@ -688,14 +692,14 @@ export default function SalariesPage() {
                           />
                         )}
                         {row.dutyPay > 0 ? (
-                          <p className="mt-1 text-xs whitespace-nowrap text-success" title={`Duty pay ${money(row.dutyPay)}`}>
+                          <p className="mt-0.5 text-[10px] leading-tight text-success" title={`Duty pay ${money(row.dutyPay)}`}>
                             Duty {plainMoney(row.dutyPay)}
                           </p>
                         ) : null}
                       </td>
-                      <td className="px-1.5 py-2.5">
+                      <td className="px-1 py-2 tabular-nums">
                         {row.paid ? (
-                          <span className="whitespace-nowrap text-foreground">{money(row.deduction)}</span>
+                          <span className="text-foreground">{money(row.deduction)}</span>
                         ) : (
                           <input
                             type="number"
@@ -711,24 +715,24 @@ export default function SalariesPage() {
                         )}
                       </td>
                       <td
-                        className={`px-1.5 py-2.5 font-medium whitespace-nowrap ${
+                        className={`px-1 py-2 font-medium tabular-nums ${
                           row.net != null && row.net < 0 ? "text-absent" : "text-foreground"
                         }`}
                       >
                         {row.net == null ? "—" : money(row.net)}
                       </td>
-                      <td className="px-1.5 py-2.5">
+                      <td className="px-1 py-2">
                         <StatusPill status={row.status} />
                       </td>
-                      <td className="px-1.5 py-2.5">
-                        <div className="flex items-center gap-1">
+                      <td className="px-1 py-2">
+                        <div className="flex flex-wrap items-center gap-0.5">
                           <button
                             type="button"
                             onClick={() => openSlip(row)}
                             disabled={row.amount == null || slipId === row.employee.id}
                             aria-label={`Preview salary slip for ${row.employee.fullName}`}
                             title="Preview salary slip"
-                            className="inline-flex h-7 shrink-0 items-center justify-center rounded-full border border-primary px-2 text-[11px] font-semibold text-primary transition hover:bg-primary/10 disabled:opacity-40"
+                            className="inline-flex h-6 shrink-0 items-center justify-center rounded-full border border-primary px-1.5 text-[10px] font-semibold text-primary transition hover:bg-primary/10 disabled:opacity-40"
                           >
                             {slipId === row.employee.id ? "…" : "Slip"}
                           </button>
@@ -788,7 +792,6 @@ export default function SalariesPage() {
                 })}
               </tbody>
             </table>
-          </div>
         ) : null}
 
         <div className="flex flex-col gap-3 border-t border-theme-border px-4 py-3.5 text-sm text-muted sm:flex-row sm:items-center sm:justify-between">
@@ -930,7 +933,9 @@ function salaryBreakdown(row) {
 }
 
 function CountCell({ value, tone }) {
-  return <td className={`px-1 py-2.5 font-medium ${tone}`}>{value == null ? "—" : value}</td>;
+  return (
+    <td className={`px-0.5 py-2 text-center text-xs font-medium ${tone}`}>{value == null ? "—" : value}</td>
+  );
 }
 
 function SummaryCard({ label, period, value, tone }) {
@@ -946,7 +951,7 @@ function SummaryCard({ label, period, value, tone }) {
 function StatusPill({ status }) {
   if (status === "none") {
     return (
-      <span className="inline-flex rounded-full bg-sidebar px-2.5 py-1 text-xs font-medium whitespace-nowrap text-muted">
+      <span className="inline-flex rounded-full bg-sidebar px-2 py-0.5 text-[10px] font-medium leading-tight text-muted">
         No salary
       </span>
     );
@@ -956,8 +961,8 @@ function StatusPill({ status }) {
     <span
       className={
         pending
-          ? "inline-flex rounded-full bg-amber-500/10 px-2.5 py-1 text-xs font-medium whitespace-nowrap text-amber-700"
-          : "inline-flex rounded-full bg-success/10 px-2.5 py-1 text-xs font-medium whitespace-nowrap text-success"
+          ? "inline-flex rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium leading-tight text-amber-700"
+          : "inline-flex rounded-full bg-success/10 px-2 py-0.5 text-[10px] font-medium leading-tight text-success"
       }
     >
       {pending ? "Pending" : "Paid"}
@@ -1030,7 +1035,7 @@ function SlipPreview({ name, period, url, frameRef, error, onClose, onDownload, 
 
 function AdjustedBadge() {
   return (
-    <span className="inline-flex rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-primary uppercase">
+    <span className="inline-flex w-fit rounded-full bg-primary/10 px-1.5 py-0.5 text-[9px] font-semibold tracking-wide text-primary uppercase">
       Adjusted
     </span>
   );

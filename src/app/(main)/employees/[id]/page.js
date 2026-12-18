@@ -553,77 +553,79 @@ export default function EmployeeDetailPage() {
           <p className="px-5 py-6 text-sm text-muted">No salary records yet.</p>
         ) : null}
         {salaryRows.length > 0 ? (
-          <table className="w-full table-fixed text-left text-xs leading-snug">
-            <thead className="bg-[#F5F3FF] text-muted">
-              <tr className="border-y border-theme-border">
-                <th className="w-[11%] px-1.5 py-2 font-semibold">Salary Month</th>
-                <th className="w-[6%] px-1 py-2 text-center font-semibold">Present</th>
-                <th className="w-[6%] px-1 py-2 text-center font-semibold">Absent</th>
-                <th className="w-[8%] px-1 py-2 text-center font-semibold" title="Unmarked working days">Unmarked</th>
-                <th className="w-[6.5%] px-1 py-2 text-center font-semibold" title="Unpaid holidays">Unpaid</th>
-                <th className="w-[5.5%] px-1 py-2 text-center font-semibold">Leave</th>
-                <th className="w-[6%] px-1 py-2 text-center font-semibold">Half Day</th>
-                <th className="w-[10%] px-1 py-2 font-semibold">Amount</th>
-                <th className="w-[10%] px-1 py-2 font-semibold">Extra</th>
-                <th className="w-[8.5%] px-1 py-2 font-semibold">Deduction</th>
-                <th className="w-[9%] px-1 py-2 font-semibold">Net</th>
-                <th className="w-[7%] px-1 py-2 font-semibold">Status</th>
-                <th className="w-[6.5%] px-1 py-2 font-semibold">Payment Date</th>
-              </tr>
-            </thead>
-            <tbody>
-              {salaryPageRows.map((record) => {
-                const selected = record.year === payYear && record.month === payMonth;
-                const worked = salaryAttendanceLabel(record);
-                const counted = historyCounts(record, employee, history, holidays, !loadingAttendance && !loadingHolidays);
-                return (
-                  <tr
-                    key={record.id}
-                    className={selected ? "border-b border-theme-border bg-[#F5F3FF] last:border-b-0" : "border-b border-theme-border last:border-b-0"}
-                  >
-                    <td className="px-1.5 py-2">
-                      <p className="font-medium text-foreground">
-                        {monthName(record.month)} {record.year}
-                      </p>
-                      {worked ? <p className="text-[11px] text-muted">Attendance: {worked}</p> : null}
-                      {record.note ? (
-                        <p className="truncate text-[11px] text-muted" title={record.note}>
-                          {record.note}
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-[11px] leading-tight whitespace-nowrap">
+              <thead className="bg-[#F5F3FF] text-muted">
+                <tr className="border-y border-theme-border">
+                  <th className="px-2 py-2 font-semibold">Salary Month</th>
+                  <th className="px-1.5 py-2 text-center font-semibold">Present</th>
+                  <th className="px-1.5 py-2 text-center font-semibold">Absent</th>
+                  <th className="px-1.5 py-2 text-center font-semibold" title="Unmarked working days">Unmarked</th>
+                  <th className="px-1.5 py-2 text-center font-semibold" title="Unpaid holidays">Unpaid</th>
+                  <th className="px-1.5 py-2 text-center font-semibold">Leave</th>
+                  <th className="px-1.5 py-2 text-center font-semibold">Half Day</th>
+                  <th className="px-2 py-2 font-semibold">Amount</th>
+                  <th className="px-2 py-2 font-semibold">Extra</th>
+                  <th className="px-2 py-2 font-semibold">Deduction</th>
+                  <th className="px-2 py-2 font-semibold">Net</th>
+                  <th className="px-2 py-2 font-semibold">Status</th>
+                  <th className="px-2 py-2 font-semibold">Payment Date</th>
+                </tr>
+              </thead>
+              <tbody>
+                {salaryPageRows.map((record) => {
+                  const selected = record.year === payYear && record.month === payMonth;
+                  const worked = salaryAttendanceLabel(record);
+                  const counted = historyCounts(record, employee, history, holidays, !loadingAttendance && !loadingHolidays);
+                  return (
+                    <tr
+                      key={record.id}
+                      className={selected ? "border-b border-theme-border bg-[#F5F3FF] last:border-b-0" : "border-b border-theme-border last:border-b-0"}
+                    >
+                      <td className="px-2 py-2">
+                        <p className="text-xs font-medium text-foreground">
+                          {monthName(record.month)} {record.year}
                         </p>
-                      ) : null}
-                    </td>
-                    <td className="px-1 py-2 text-center text-foreground">{record.present}</td>
-                    <td className="px-1 py-2 text-center text-foreground">{record.absent}</td>
-                    <td className="px-1 py-2 text-center text-absent">{counted.unmarked}</td>
-                    <td className="px-1 py-2 text-center text-absent">{counted.unpaid}</td>
-                    <td className="px-1 py-2 text-center text-foreground">{record.leave}</td>
-                    <td className="px-1 py-2 text-center text-foreground">{record.halfDay}</td>
-                    <td className="break-words px-1 py-2 text-foreground">{formatMoney(record.amount)}</td>
-                    <td className="break-words px-1 py-2 text-foreground">
-                      <p>{formatMoney(record.extra)}</p>
-                      {record.dutyPay > 0 ? (
-                        <p className="text-[11px] text-success">Duty {formatMoney(record.dutyPay)}</p>
-                      ) : null}
-                    </td>
-                    <td className="break-words px-1 py-2 text-foreground">{formatMoney(record.deduction)}</td>
-                    <td className="break-words px-1 py-2 font-medium text-foreground">{formatMoney(record.net)}</td>
-                    <td className="px-1 py-2">
-                      <span
-                        className={
-                          record.status === "paid"
-                            ? "inline-flex rounded-full bg-success/10 px-2 py-1 text-xs font-medium text-success"
-                            : "inline-flex rounded-full bg-amber-500/10 px-2 py-1 text-xs font-medium text-amber-700"
-                        }
-                      >
-                        {record.status === "paid" ? "Paid" : "Pending"}
-                      </span>
-                    </td>
-                    <td className="break-words px-1 py-2 text-foreground">{formatDisplayDate(record.paymentDate)}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                        {worked ? <p className="text-[10px] text-muted">Attendance: {worked}</p> : null}
+                        {record.note ? (
+                          <p className="max-w-[9rem] truncate text-[10px] text-muted" title={record.note}>
+                            {record.note}
+                          </p>
+                        ) : null}
+                      </td>
+                      <td className="px-1.5 py-2 text-center text-foreground">{record.present}</td>
+                      <td className="px-1.5 py-2 text-center text-foreground">{record.absent}</td>
+                      <td className="px-1.5 py-2 text-center text-absent">{counted.unmarked}</td>
+                      <td className="px-1.5 py-2 text-center text-absent">{counted.unpaid}</td>
+                      <td className="px-1.5 py-2 text-center text-foreground">{record.leave}</td>
+                      <td className="px-1.5 py-2 text-center text-foreground">{record.halfDay}</td>
+                      <td className="px-2 py-2 text-foreground">{formatMoney(record.amount)}</td>
+                      <td className="px-2 py-2 text-foreground">
+                        <p>{formatMoney(record.extra)}</p>
+                        {record.dutyPay > 0 ? (
+                          <p className="text-[10px] text-success">Duty {formatMoney(record.dutyPay)}</p>
+                        ) : null}
+                      </td>
+                      <td className="px-2 py-2 text-foreground">{formatMoney(record.deduction)}</td>
+                      <td className="px-2 py-2 font-medium text-foreground">{formatMoney(record.net)}</td>
+                      <td className="px-2 py-2">
+                        <span
+                          className={
+                            record.status === "paid"
+                              ? "inline-flex rounded-full bg-success/10 px-2 py-0.5 text-[11px] font-medium text-success"
+                              : "inline-flex rounded-full bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-700"
+                          }
+                        >
+                          {record.status === "paid" ? "Paid" : "Pending"}
+                        </span>
+                      </td>
+                      <td className="px-2 py-2 text-foreground">{formatDisplayDate(record.paymentDate)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         ) : null}
         {!loadingSalaries ? (
           <TablePager

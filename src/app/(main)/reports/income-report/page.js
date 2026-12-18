@@ -4,6 +4,12 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { INCOME_CATEGORIES } from "@/features/income/categories";
 import { useGetIncomeQuery } from "@/features/income/incomeApi";
+import { useGetOrganizationQuery } from "@/features/organization/organizationApi";
+import {
+  buildIncomeReportPdf,
+  downloadIncomeReportPdf,
+  incomeReportFileName,
+} from "@/features/reports/incomeReportPdf";
 import { apiErrorMessage, formatDisplayDate, localDateKey } from "@/lib/format";
 
 const EMPTY_LIST = [];
@@ -72,13 +78,6 @@ function sumByStatus(records) {
   );
 }
 
-function mergeRecords(first, second) {
-  const merged = new Map();
-  first.forEach((record) => merged.set(record.id, record));
-  second.forEach((record) => merged.set(record.id, record));
-  return [...merged.values()];
-}
-
 export default function IncomeReportPage() {
   const today = localDateKey();
   const currentMonth = today.slice(5, 7);
@@ -87,33 +86,28 @@ export default function IncomeReportPage() {
   const [year, setYear] = useState(currentYear);
   const [category, setCategory] = useState("");
   const [status, setStatus] = useState("");
-  const [recordsMonth, setRecordsMonth] = useState(currentMonth);
-  const [recordsYear, setRecordsYear] = useState(currentYear);
-  const [recordsCategory, setRecordsCategory] = useState("");
-  const [recordsStatus, setRecordsStatus] = useState("");
   const [query, setQuery] = useState("");
   const [pageSize, setPageSize] = useState(5);
   const [page, setPage] = useState(1);
+  const [reportBusy, setReportBusy] = useState(false);
+  const [reportError, setReportError] = useState("");
+  const [reportPreview, setReportPreview] = useState(null);
+  const reportUrlRef = useRef("");
+  const reportFrameRef = useRef(null);
   const monthKey = `${year}-${month}`;
-  const recordsMonthKey = `${recordsYear}-${recordsMonth}`;
   const monthLabel = monthName(month);
-  const recordsMonthLabel = monthName(recordsMonth);
-
-  const summaryQuery = useGetIncomeQuery(monthKey);
-  const recordsQuery = useGetIncomeQuery(recordsMonthKey);
-  const records = useMemo(
-    () => mergeRecords(summaryQuery.data ?? EMPTY_LIST, recordsQuery.data ?? EMPTY_LIST),
-    [summaryQuery.data, recordsQuery.data],
-  );
+  const organizationQuery = useGetOrganizationQuery();
+  const incomeQuery = useGetIncomeQuery(monthKey);
+  const records = incomeQuery.data ?? EMPTY_LIST;
 
   const defaultYears = useMemo(() => {
     const current = Number(currentYear);
-    const selected = [Number(year), Number(recordsYear)];
+    const selected = Number(year);
     const fromRecords = recordsYears(records);
-    return [...new Set([current, ...selected, ...fromRecords].filter((value) => isYear(String(value))))].sort(
+    return [...new Set([current, selected, ...fromRecords].filter((value) => isYear(String(value))))].sort(
       (left, right) => left - right,
     );
-  }, [records, currentYear, year, recordsYear]);
+  }, [records, currentYear, year]);
 
   const summaryMonthRecords = useMemo(
     () => records.filter((record) => String(record.date || "").startsWith(monthKey)),
@@ -140,6 +134,19 @@ export default function IncomeReportPage() {
     [records, year, category, status],
   );
 
+  const yearTotals = useMemo(
+    () =>
+      yearSummary.reduce(
+        (totals, item) => ({
+          count: totals.count + item.count,
+          received: totals.received + item.received,
+          pending: totals.pending + item.pending,
+        }),
+        { count: 0, received: 0, pending: 0 },
+      ),
+    [yearSummary],
+  );
+
   const categories = useMemo(() => {
     const grouped = new Map();
     monthRecords.forEach((record) => {
@@ -155,15 +162,15 @@ export default function IncomeReportPage() {
   }, [monthRecords]);
 
   const recordsInMonth = useMemo(
-    () => records.filter((record) => String(record.date || "").startsWith(recordsMonthKey)),
-    [records, recordsMonthKey],
+    () => records.filter((record) => String(record.date || "").startsWith(monthKey)),
+    [records, monthKey],
   );
   const recordsForTable = useMemo(
     () =>
       recordsInMonth
-        .filter((record) => matchesReportFilters(record, recordsCategory, recordsStatus))
+        .filter((record) => matchesReportFilters(record, category, status))
         .sort((left, right) => String(right.date).localeCompare(String(left.date))),
-    [recordsInMonth, recordsCategory, recordsStatus],
+    [recordsInMonth, category, status],
   );
   const filteredRecords = useMemo(() => {
     const term = query.trim().toLowerCase();
@@ -201,6 +208,107 @@ export default function IncomeReportPage() {
     };
   }
 
+  function updateFilter(setter) {
+    return (value) => {
+      setter(value);
+      setPage(1);
+    };
+  }
+
+  const filtersNote = useMemo(() => {
+    const parts = [];
+    if (category) parts.push(`Category: ${categoryLabel(category)}`);
+    if (status) parts.push(`Status: ${status === "pending" ? "Pending" : "Received"}`);
+    return parts.join("  ·  ");
+  }, [category, status]);
+
+  function reportPayload(organization) {
+    return {
+      organization,
+      periodLabel: `${monthLabel} ${year}`,
+      year,
+      monthValue: month,
+      filtersNote,
+      monthTotals,
+      yearSummary,
+      yearTotals,
+      categories,
+      records: recordsForTable,
+      categoryLabel,
+    };
+  }
+
+  async function resolveOrganization() {
+    let organization = organizationQuery.data;
+    try {
+      const refreshed = await organizationQuery.refetch();
+      if (refreshed.data) organization = refreshed.data;
+    } catch {
+      // Use the organization already loaded on the page.
+    }
+    return organization;
+  }
+
+  async function downloadReport() {
+    if (reportBusy) return;
+    setReportBusy(true);
+    setReportError("");
+    try {
+      const organization = await resolveOrganization();
+      await downloadIncomeReportPdf(reportPayload(organization));
+    } catch {
+      setReportError("Could not download the income report.");
+    } finally {
+      setReportBusy(false);
+    }
+  }
+
+  async function openReportPreview() {
+    if (reportBusy) return;
+    setReportBusy(true);
+    setReportError("");
+    try {
+      const organization = await resolveOrganization();
+      const input = reportPayload(organization);
+      const doc = await buildIncomeReportPdf(input);
+      const url = URL.createObjectURL(doc.output("blob"));
+      if (reportUrlRef.current) URL.revokeObjectURL(reportUrlRef.current);
+      reportUrlRef.current = url;
+      setReportPreview({
+        url,
+        doc,
+        fileName: incomeReportFileName(input),
+        period: input.periodLabel,
+      });
+    } catch {
+      setReportError("Could not open the income report preview.");
+    } finally {
+      setReportBusy(false);
+    }
+  }
+
+  function closeReportPreview() {
+    if (reportUrlRef.current) URL.revokeObjectURL(reportUrlRef.current);
+    reportUrlRef.current = "";
+    setReportPreview(null);
+  }
+
+  function downloadPreviewFile() {
+    if (!reportPreview) return;
+    reportPreview.doc.save(reportPreview.fileName);
+  }
+
+  function printReport() {
+    const frame = reportFrameRef.current;
+    if (!frame?.contentWindow) {
+      setReportError("Could not print the income report.");
+      return;
+    }
+    setReportError("");
+    frame.contentWindow.focus();
+    frame.contentWindow.print();
+  }
+
   return (
     <div className="flex flex-col gap-5">
       <header>
@@ -213,24 +321,52 @@ export default function IncomeReportPage() {
           <ChevronIcon />
           <span className="text-foreground">Income Report</span>
         </nav>
-        <h1 className="text-2xl font-semibold tracking-tight text-foreground">Income Report</h1>
-        <p className="mt-1 text-sm text-muted">
-          Received and pending income for the selected month, with a yearly summary and category breakdown.
-        </p>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight text-foreground">Income Report</h1>
+            <p className="mt-1 text-sm text-muted">
+              Received and pending income for the selected month, with a yearly summary and category breakdown.
+            </p>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={downloadReport}
+              disabled={reportBusy || incomeQuery.isLoading}
+              className="rounded-xl bg-primary px-4 py-2.5 text-sm font-medium text-white transition hover:bg-primary-hover disabled:opacity-60"
+            >
+              {reportBusy ? "Preparing…" : "Download PDF"}
+            </button>
+            <button
+              type="button"
+              onClick={openReportPreview}
+              disabled={reportBusy || incomeQuery.isLoading}
+              className="rounded-xl border border-theme-border bg-card px-4 py-2.5 text-sm font-medium text-foreground transition hover:bg-sidebar disabled:opacity-60"
+            >
+              Print
+            </button>
+          </div>
+        </div>
       </header>
+
+      {reportError ? (
+        <p className="text-sm text-absent" role="alert">
+          {reportError}
+        </p>
+      ) : null}
 
       <div className="grid gap-3 sm:grid-cols-2">
         <SummaryCard
           label="Total received"
           period={`${monthLabel} ${year}`}
-          value={summaryQuery.isLoading ? "—" : money(monthTotals.received)}
+          value={incomeQuery.isLoading ? "—" : money(monthTotals.received)}
           tone="text-success"
           note="Collected income for this month"
         />
         <SummaryCard
           label="Total pending"
           period={`${monthLabel} ${year}`}
-          value={summaryQuery.isLoading ? "—" : money(monthTotals.pending)}
+          value={incomeQuery.isLoading ? "—" : money(monthTotals.pending)}
           tone="text-amber-700"
           note="Not included in received"
         />
@@ -242,28 +378,27 @@ export default function IncomeReportPage() {
             <h2 className="text-base font-semibold text-foreground">Monthly income summary</h2>
             <p className="text-sm text-muted">{year}</p>
           </div>
-          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+          <div className="flex flex-wrap items-center justify-end gap-x-2 gap-y-2 lg:flex-nowrap">
             <FilterFields
               month={month}
               year={year}
               years={defaultYears}
               category={category}
               status={status}
-              yearLabel="Year"
-              onMonth={setMonth}
-              onYear={setYear}
-              onCategory={setCategory}
-              onStatus={setStatus}
+              onMonth={updateFilter(setMonth)}
+              onYear={updateFilter(setYear)}
+              onCategory={updateFilter(setCategory)}
+              onStatus={updateFilter(setStatus)}
             />
           </div>
         </div>
-        {summaryQuery.isLoading ? <p className="p-6 text-sm text-muted">Loading income…</p> : null}
-        {summaryQuery.isError ? (
+        {incomeQuery.isLoading ? <p className="p-6 text-sm text-muted">Loading income…</p> : null}
+        {incomeQuery.isError ? (
           <p className="p-6 text-sm text-absent" role="alert">
-            {apiErrorMessage(summaryQuery.error, "Could not load income")}
+            {apiErrorMessage(incomeQuery.error, "Could not load income")}
           </p>
         ) : null}
-        {!summaryQuery.isLoading && !summaryQuery.isError ? (
+        {!incomeQuery.isLoading && !incomeQuery.isError ? (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[640px] text-left text-sm">
               <thead className="text-xs tracking-wide text-muted uppercase">
@@ -293,6 +428,12 @@ export default function IncomeReportPage() {
                     <td className="px-4 py-3 font-medium text-amber-700">{money(item.pending)}</td>
                   </tr>
                 ))}
+                <tr className="border-t-2 border-theme-border bg-sidebar/50">
+                  <td className="px-4 py-3 font-bold text-foreground">Year Total</td>
+                  <td className="px-4 py-3 font-bold text-foreground">{yearTotals.count}</td>
+                  <td className="px-4 py-3 font-bold text-success">{money(yearTotals.received)}</td>
+                  <td className="px-4 py-3 font-bold text-amber-700">{money(yearTotals.pending)}</td>
+                </tr>
               </tbody>
             </table>
           </div>
@@ -306,13 +447,13 @@ export default function IncomeReportPage() {
             {monthLabel} {year}
           </p>
         </div>
-        {summaryQuery.isLoading ? <p className="p-6 text-sm text-muted">Loading income…</p> : null}
-        {!summaryQuery.isLoading && !summaryQuery.isError && categories.length === 0 ? (
+        {incomeQuery.isLoading ? <p className="p-6 text-sm text-muted">Loading income…</p> : null}
+        {!incomeQuery.isLoading && !incomeQuery.isError && categories.length === 0 ? (
           <p className="p-6 text-sm text-muted">
             {summaryMonthRecords.length > 0 ? "No income matches these filters." : `No income for ${monthLabel} ${year}.`}
           </p>
         ) : null}
-        {!summaryQuery.isLoading && categories.length > 0 ? (
+        {!incomeQuery.isLoading && categories.length > 0 ? (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[720px] text-left text-sm">
               <thead className="text-xs tracking-wide text-muted uppercase">
@@ -355,10 +496,10 @@ export default function IncomeReportPage() {
           <div>
             <h2 className="text-base font-semibold text-foreground">Income records</h2>
             <p className="text-sm text-muted">
-              {recordsMonthLabel} {recordsYear}
+              {monthLabel} {year}
             </p>
           </div>
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
             <label className="flex items-center gap-2 text-sm text-muted">
               Show
               <select
@@ -375,55 +516,29 @@ export default function IncomeReportPage() {
               </select>
               entries
             </label>
-            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-              <FilterFields
-                month={recordsMonth}
-                year={recordsYear}
-                years={defaultYears}
-                category={recordsCategory}
-                status={recordsStatus}
-                yearLabel="Records year"
-                onMonth={(value) => {
-                  setRecordsMonth(value);
-                  setPage(1);
-                }}
-                onYear={(value) => {
-                  setRecordsYear(value);
-                  setPage(1);
-                }}
-                onCategory={(value) => {
-                  setRecordsCategory(value);
-                  setPage(1);
-                }}
-                onStatus={(value) => {
-                  setRecordsStatus(value);
-                  setPage(1);
-                }}
-              />
-              <input
-                value={query}
-                onChange={resetPage(setQuery)}
-                placeholder="Search..."
-                aria-label="Search income"
-                className={`${controlClassName} w-full sm:w-52`}
-              />
-            </div>
+            <input
+              value={query}
+              onChange={resetPage(setQuery)}
+              placeholder="Search..."
+              aria-label="Search income"
+              className={`${controlClassName} w-full sm:w-52`}
+            />
           </div>
         </div>
-        {recordsQuery.isLoading ? <p className="p-6 text-sm text-muted">Loading income…</p> : null}
-        {recordsQuery.isError ? (
+        {incomeQuery.isLoading ? <p className="p-6 text-sm text-muted">Loading income…</p> : null}
+        {incomeQuery.isError ? (
           <p className="p-6 text-sm text-absent" role="alert">
-            {apiErrorMessage(recordsQuery.error, "Could not load income")}
+            {apiErrorMessage(incomeQuery.error, "Could not load income")}
           </p>
         ) : null}
-        {!recordsQuery.isLoading && !recordsQuery.isError && recordsForTable.length === 0 ? (
+        {!incomeQuery.isLoading && !incomeQuery.isError && recordsForTable.length === 0 ? (
           <p className="p-6 text-sm text-muted">
             {recordsInMonth.length > 0
               ? "No income matches these filters."
-              : `No income for ${recordsMonthLabel} ${recordsYear}.`}
+              : `No income for ${monthLabel} ${year}.`}
           </p>
         ) : null}
-        {!recordsQuery.isLoading && !recordsQuery.isError && recordsForTable.length > 0 && filteredRecords.length === 0 ? (
+        {!incomeQuery.isLoading && !incomeQuery.isError && recordsForTable.length > 0 && filteredRecords.length === 0 ? (
           <p className="p-6 text-sm text-muted">No income matches these filters.</p>
         ) : null}
         {pageRows.length > 0 ? (
@@ -499,24 +614,107 @@ export default function IncomeReportPage() {
           </div>
         </div>
       </section>
+
+      {reportPreview ? (
+        <IncomeReportPreview
+          period={reportPreview.period}
+          url={reportPreview.url}
+          frameRef={reportFrameRef}
+          error={reportError}
+          onClose={closeReportPreview}
+          onDownload={downloadPreviewFile}
+          onPrint={printReport}
+        />
+      ) : null}
     </div>
   );
 }
 
-function FilterFields({ month, year, years, category, status, yearLabel, onMonth, onYear, onCategory, onStatus }) {
+function IncomeReportPreview({ period, url, frameRef, error, onClose, onDownload, onPrint }) {
+  useEffect(() => {
+    function onKey(event) {
+      if (event.key === "Escape") onClose();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6">
+      <button type="button" aria-label="Close income report" className="absolute inset-0 bg-foreground/40" onClick={onClose} />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="income-report-title"
+        className="relative flex h-[min(92vh,920px)] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-theme-border bg-card shadow-sm"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-theme-border px-4 py-3">
+          <div className="min-w-0">
+            <h2 id="income-report-title" className="text-lg font-semibold text-foreground">
+              Income report
+            </h2>
+            <p className="truncate text-sm text-muted">{period}</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onDownload}
+              className="rounded-xl bg-primary px-4 py-2 text-sm font-medium text-white transition hover:bg-primary-hover"
+            >
+              Download PDF
+            </button>
+            <button
+              type="button"
+              onClick={onPrint}
+              className="rounded-xl border border-theme-border bg-card px-4 py-2 text-sm font-medium text-foreground transition hover:bg-sidebar"
+            >
+              Print
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close income report"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-theme-border text-lg text-foreground transition hover:bg-sidebar"
+            >
+              ×
+            </button>
+          </div>
+        </div>
+        {error ? (
+          <p className="px-4 py-2 text-sm text-absent" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <iframe ref={frameRef} title={`Income report for ${period}`} src={url} className="min-h-0 w-full flex-1 bg-white" />
+      </div>
+    </div>
+  );
+}
+
+function FilterFields({ month, year, years, category, status, onMonth, onYear, onCategory, onStatus }) {
   return (
     <>
-      <select value={month} onChange={(event) => onMonth(event.target.value)} className={controlClassName} aria-label="Month">
+      <select
+        value={month}
+        onChange={(event) => onMonth(event.target.value)}
+        className={`${controlClassName} shrink-0`}
+        aria-label="Month"
+      >
         {MONTHS.map((item) => (
           <option key={item.value} value={item.value}>
             {item.label}
           </option>
         ))}
       </select>
-      <div className="w-28">
-        <YearField value={year} years={years} label={yearLabel} onChange={onYear} />
+      <div className="w-28 shrink-0">
+        <YearField value={year} years={years} onChange={onYear} />
       </div>
-      <select value={category} onChange={(event) => onCategory(event.target.value)} className={controlClassName} aria-label="Category">
+      <select
+        value={category}
+        onChange={(event) => onCategory(event.target.value)}
+        className={`${controlClassName} shrink-0`}
+        aria-label="Category"
+      >
         <option value="">All categories</option>
         {INCOME_CATEGORIES.map((item) => (
           <option key={item.value} value={item.value}>
@@ -524,7 +722,12 @@ function FilterFields({ month, year, years, category, status, yearLabel, onMonth
           </option>
         ))}
       </select>
-      <select value={status} onChange={(event) => onStatus(event.target.value)} className={controlClassName} aria-label="Status">
+      <select
+        value={status}
+        onChange={(event) => onStatus(event.target.value)}
+        className={`${controlClassName} shrink-0`}
+        aria-label="Status"
+      >
         <option value="">All statuses</option>
         <option value="received">Received</option>
         <option value="pending">Pending</option>

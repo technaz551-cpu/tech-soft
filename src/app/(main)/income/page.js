@@ -11,6 +11,7 @@ import {
 import { apiErrorMessage, formatDisplayDate, localDateKey } from "@/lib/format";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { INCOME_CATEGORIES } from "@/features/income/categories";
+import { INCOME_CURRENCIES, INCOME_CURRENCY_DEFAULT, normalizeIncomeCurrency } from "@/features/income/currencies";
 
 const EMPTY_LIST = [];
 const PAGE_SIZES = [5, 10, 15, 25, 50];
@@ -40,18 +41,32 @@ const emptyForm = {
   title: "",
   category: "",
   amount: "",
+  currency: INCOME_CURRENCY_DEFAULT,
   date: "",
   recurring: "no",
   status: "received",
   description: "",
 };
 
-function money(amount) {
-  return new Intl.NumberFormat("en-PK", {
-    style: "currency",
-    currency: "PKR",
-    minimumFractionDigits: 2,
-  }).format(Number(amount) || 0);
+function money(amount, currency = "PKR") {
+  const value = Number(amount) || 0;
+  try {
+    return new Intl.NumberFormat("en", {
+      style: "currency",
+      currency,
+      minimumFractionDigits: 2,
+    }).format(value);
+  } catch {
+    return new Intl.NumberFormat("en-PK", {
+      style: "currency",
+      currency: "PKR",
+      minimumFractionDigits: 2,
+    }).format(value);
+  }
+}
+
+function incomeCurrency(record) {
+  return normalizeIncomeCurrency(record?.currency);
 }
 
 function categoryLabel(value) {
@@ -72,6 +87,7 @@ export default function IncomePage() {
   const [date, setDate] = useState("");
   const [category, setCategory] = useState("");
   const [status, setStatus] = useState("");
+  const [currency, setCurrency] = useState("");
   const [pageSize, setPageSize] = useState(5);
   const [page, setPage] = useState(1);
   const [dialog, setDialog] = useState(null);
@@ -90,21 +106,31 @@ export default function IncomePage() {
     [records, monthKey],
   );
 
+  const currencyMonthRecords = useMemo(
+    () =>
+      currency
+        ? monthRecords.filter((record) => incomeCurrency(record) === currency)
+        : monthRecords,
+    [monthRecords, currency],
+  );
+
+  const summaryCurrency = currency || INCOME_CURRENCY_DEFAULT;
+
   const receivedTotal = useMemo(
     () =>
-      monthRecords.reduce(
+      currencyMonthRecords.reduce(
         (sum, record) => (record.status === "pending" ? sum : sum + (Number(record.amount) || 0)),
         0,
       ),
-    [monthRecords],
+    [currencyMonthRecords],
   );
   const pendingTotal = useMemo(
     () =>
-      monthRecords.reduce(
+      currencyMonthRecords.reduce(
         (sum, record) => (record.status === "pending" ? sum + (Number(record.amount) || 0) : sum),
         0,
       ),
-    [monthRecords],
+    [currencyMonthRecords],
   );
 
   const filtered = useMemo(() => {
@@ -118,6 +144,7 @@ export default function IncomePage() {
           record.description,
           categoryLabel(record.category),
           record.status === "pending" ? "pending" : "received",
+          incomeCurrency(record),
         ]
           .join(" ")
           .toLowerCase()
@@ -126,9 +153,10 @@ export default function IncomePage() {
       const matchesCategory = !category || record.category === category;
       const recordStatus = record.status === "pending" ? "pending" : "received";
       const matchesStatus = !status || recordStatus === status;
-      return matchesQuery && matchesDate && matchesCategory && matchesStatus;
+      const matchesCurrency = !currency || incomeCurrency(record) === currency;
+      return matchesQuery && matchesDate && matchesCategory && matchesStatus && matchesCurrency;
     });
-  }, [monthRecords, query, date, category, status]);
+  }, [monthRecords, query, date, category, status, currency]);
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
 
@@ -165,6 +193,7 @@ export default function IncomePage() {
         title: record.title,
         category: record.category || "",
         amount: String(record.amount),
+        currency: incomeCurrency(record),
         date: record.date,
         recurring: record.recurring ? "yes" : "no",
         status: record.status === "pending" ? "pending" : "received",
@@ -180,6 +209,7 @@ export default function IncomePage() {
       title: values.title,
       category: values.category,
       amount: values.amount,
+      currency: values.currency,
       date: values.date,
       recurring: values.recurring === "yes",
       status: values.status === "pending" ? "pending" : "received",
@@ -239,29 +269,29 @@ export default function IncomePage() {
         <SummaryCard
           label="Total income"
           period={`${monthLabel} ${year}`}
-          value={isLoading ? "—" : money(receivedTotal)}
+          value={isLoading ? "—" : money(receivedTotal, summaryCurrency)}
           tone="text-success"
           note="Received amounts only"
         />
         <SummaryCard
           label="Received"
           period={`${monthLabel} ${year}`}
-          value={isLoading ? "—" : money(receivedTotal)}
+          value={isLoading ? "—" : money(receivedTotal, summaryCurrency)}
           tone="text-success"
           note="Marked received"
         />
         <SummaryCard
           label="Pending"
           period={`${monthLabel} ${year}`}
-          value={isLoading ? "—" : money(pendingTotal)}
+          value={isLoading ? "—" : money(pendingTotal, summaryCurrency)}
           tone="text-amber-700"
           note="Not counted in total income"
         />
       </div>
 
       <section className="overflow-hidden rounded-xl border border-theme-border bg-card shadow-sm">
-        <div className="flex flex-col gap-3 border-b border-theme-border px-4 py-3.5 lg:flex-row lg:items-center lg:justify-between">
-          <label className="flex items-center gap-2 text-sm text-muted">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-2 border-b border-theme-border px-4 py-3.5 lg:flex-nowrap">
+          <label className="flex shrink-0 items-center gap-2 text-sm text-muted">
             Show
             <select
               value={pageSize}
@@ -280,65 +310,76 @@ export default function IncomePage() {
             </select>
             entries
           </label>
-          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-            <select
-              value={month}
-              onChange={updateFilter(setMonth)}
-              className={controlClassName}
-              aria-label="Month"
-            >
-              {MONTHS.map((item) => (
-                <option key={item.value} value={item.value}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-            <YearField
-              value={year}
-              years={defaultYears}
-              onChange={(next) => {
-                setYear(next);
-                setPage(1);
-              }}
-            />
-            <input
-              type="date"
-              value={date}
-              onChange={updateFilter(setDate)}
-              aria-label="Date"
-              className={controlClassName}
-            />
-            <select
-              value={category}
-              onChange={updateFilter(setCategory)}
-              className={controlClassName}
-              aria-label="Category"
-            >
-              <option value="">All categories</option>
-              {INCOME_CATEGORIES.map((item) => (
-                <option key={item.value} value={item.value}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-            <select
-              value={status}
-              onChange={updateFilter(setStatus)}
-              className={controlClassName}
-              aria-label="Status"
-            >
-              <option value="">All statuses</option>
-              <option value="received">Received</option>
-              <option value="pending">Pending</option>
-            </select>
-            <input
-              value={query}
-              onChange={updateFilter(setQuery)}
-              placeholder="Search..."
-              aria-label="Search income"
-              className={`${controlClassName} w-full sm:w-52`}
-            />
-          </div>
+          <select
+            value={month}
+            onChange={updateFilter(setMonth)}
+            className={`${controlClassName} shrink-0`}
+            aria-label="Month"
+          >
+            {MONTHS.map((item) => (
+              <option key={item.value} value={item.value}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+          <YearField
+            value={year}
+            years={defaultYears}
+            onChange={(next) => {
+              setYear(next);
+              setPage(1);
+            }}
+          />
+          <input
+            type="date"
+            value={date}
+            onChange={updateFilter(setDate)}
+            aria-label="Date"
+            className={`${controlClassName} shrink-0`}
+          />
+          <select
+            value={category}
+            onChange={updateFilter(setCategory)}
+            className={`${controlClassName} shrink-0`}
+            aria-label="Category"
+          >
+            <option value="">All categories</option>
+            {INCOME_CATEGORIES.map((item) => (
+              <option key={item.value} value={item.value}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+          <select
+            value={status}
+            onChange={updateFilter(setStatus)}
+            className={`${controlClassName} shrink-0`}
+            aria-label="Status"
+          >
+            <option value="">All statuses</option>
+            <option value="received">Received</option>
+            <option value="pending">Pending</option>
+          </select>
+          <select
+            value={currency}
+            onChange={updateFilter(setCurrency)}
+            className={`${controlClassName} shrink-0`}
+            aria-label="Currency"
+          >
+            <option value="">All currencies</option>
+            {INCOME_CURRENCIES.map((code) => (
+              <option key={code} value={code}>
+                {code}
+              </option>
+            ))}
+          </select>
+          <input
+            value={query}
+            onChange={updateFilter(setQuery)}
+            placeholder="Search..."
+            aria-label="Search income"
+            className={`${controlClassName} min-w-[9rem] flex-1`}
+          />
         </div>
 
         {isLoading ? <p className="p-6 text-sm text-muted">Loading income…</p> : null}
@@ -382,7 +423,9 @@ export default function IncomePage() {
                     <td className="px-4 py-3 font-medium text-foreground">{record.clientName}</td>
                     <td className="px-4 py-3 text-foreground">{record.title}</td>
                     <td className="px-4 py-3 text-foreground">{categoryLabel(record.category)}</td>
-                    <td className="px-4 py-3 font-medium text-foreground">{money(record.amount)}</td>
+                    <td className="px-4 py-3 font-medium text-foreground">
+                      {money(record.amount, incomeCurrency(record))}
+                    </td>
                     <td className="px-4 py-3 text-foreground">{formatDisplayDate(record.date)}</td>
                     <td className="px-4 py-3">
                       <span
@@ -546,6 +589,7 @@ function IncomeDialog({ title, initialValues, pending, error, onClose, onSubmit 
       title: form.get("title"),
       category: form.get("category"),
       amount: form.get("amount"),
+      currency: form.get("currency"),
       date: form.get("date"),
       recurring: form.get("recurring"),
       status: form.get("status"),
@@ -619,6 +663,20 @@ function IncomeDialog({ title, initialValues, pending, error, onClose, onSubmit 
               defaultValue={initialValues.amount}
               className={fieldClassName}
             />
+          </Field>
+          <Field label="Currency" required>
+            <select
+              name="currency"
+              required
+              defaultValue={initialValues.currency || INCOME_CURRENCY_DEFAULT}
+              className={fieldClassName}
+            >
+              {INCOME_CURRENCIES.map((code) => (
+                <option key={code} value={code}>
+                  {code}
+                </option>
+              ))}
+            </select>
           </Field>
           <Field label="Date" required>
             <input
