@@ -13,7 +13,7 @@ export async function GET() {
 
   try {
     await connectDB();
-    const directors = await Director.find().sort({ fullName: 1 });
+    const directors = await Director.find().sort({ fullName: 1 }).lean();
     return NextResponse.json(directors.map(serializeDirector));
   } catch (error) {
     return errorResponse(error, "Could not load directors");

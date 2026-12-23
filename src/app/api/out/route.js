@@ -6,17 +6,13 @@ import { Out, assertDirectorPercentageCap, parseOutInput, serializeOut } from "@
 
 async function directorsMap(ids = []) {
   if (ids.length === 0) return new Map();
-  const directors = await Director.find({ _id: { $in: ids } }).select("fullName percentage");
-  return new Map(
-    directors.map((director) => [
-      String(director._id),
-      { fullName: director.fullName, percentage: Number(director.percentage) || 0 },
-    ]),
-  );
+  const directors = await Director.find({ _id: { $in: ids } })
+    .select("fullName percentage")
+    .lean();
+  return directorsMapFromList(directors);
 }
 
-async function allDirectorsMap() {
-  const directors = await Director.find().select("fullName percentage");
+function directorsMapFromList(directors = []) {
   return new Map(
     directors.map((director) => [
       String(director._id),
@@ -31,8 +27,11 @@ export async function GET() {
 
   try {
     await connectDB();
-    const records = await Out.find().sort({ date: -1, createdAt: -1 });
-    const map = await allDirectorsMap();
+    const [records, directors] = await Promise.all([
+      Out.find().sort({ date: -1, createdAt: -1 }).lean(),
+      Director.find().select("fullName percentage").lean(),
+    ]);
+    const map = directorsMapFromList(directors);
     return NextResponse.json(records.map((record) => serializeOut(record, map)));
   } catch (error) {
     return errorResponse(error, "Could not load out records");

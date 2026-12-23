@@ -9,7 +9,7 @@ export async function GET() {
 
   try {
     await connectDB();
-    const records = await Expense.find().sort({ date: -1, createdAt: -1 });
+    const records = await Expense.find().sort({ date: -1, createdAt: -1 }).lean();
     return NextResponse.json(records.map(serializeExpense));
   } catch (error) {
     return errorResponse(error, "Could not load expenses");

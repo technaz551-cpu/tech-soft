@@ -19,7 +19,7 @@ export async function GET() {
   try {
     await connectDB();
     const [records, spent] = await Promise.all([
-      Budget.find().sort({ year: -1, month: -1, createdAt: -1 }),
+      Budget.find().sort({ year: -1, month: -1, createdAt: -1 }).lean(),
       spentByBudgetKey(),
     ]);
     await syncCarryForward(records, spent);

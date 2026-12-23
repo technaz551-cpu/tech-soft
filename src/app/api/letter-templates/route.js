@@ -13,7 +13,7 @@ export async function GET() {
 
   try {
     await connectDB();
-    const records = await LetterTemplate.find();
+    const records = await LetterTemplate.find().lean();
     return NextResponse.json({ templates: serializeLetterTemplates(records) });
   } catch (error) {
     return errorResponse(error, "Could not load letter templates");
@@ -32,7 +32,7 @@ export async function PUT(request) {
       { type: data.type, body: data.body },
       { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
     );
-    const records = await LetterTemplate.find();
+    const records = await LetterTemplate.find().lean();
     return NextResponse.json({ templates: serializeLetterTemplates(records) });
   } catch (error) {
     return errorResponse(error, "Could not save the letter template");

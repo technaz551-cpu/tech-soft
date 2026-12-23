@@ -4,6 +4,7 @@ const holidaysApi = api.injectEndpoints({
   endpoints: (build) => ({
     getHolidays: build.query({
       query: () => "holidays",
+      keepUnusedDataFor: 600,
       providesTags: (result) =>
         result
           ? [...result.map(({ id }) => ({ type: "Holiday", id })), { type: "Holiday", id: "LIST" }]

@@ -14,7 +14,7 @@ export async function GET() {
 
   try {
     await connectDB();
-    const record = await Organization.findOne({ key: "default" });
+    const record = await Organization.findOne({ key: "default" }).lean();
     return NextResponse.json(record ? serializeOrganization(record) : emptyOrganization());
   } catch (error) {
     return errorResponse(error, "Could not load organization settings");

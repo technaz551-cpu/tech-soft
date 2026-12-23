@@ -87,15 +87,38 @@ export async function assertUniqueBudget({ category, year, month, ignoreId }) {
 }
 
 export async function spentByBudgetKey() {
-  const expenses = await Expense.find().select("category amount date");
+  const rows = await Expense.aggregate([
+    {
+      $project: {
+        category: {
+          $toLower: {
+            $trim: { input: { $ifNull: ["$category", ""] } },
+          },
+        },
+        amount: { $ifNull: ["$amount", 0] },
+        monthKey: { $substr: [{ $ifNull: ["$date", ""] }, 0, 7] },
+      },
+    },
+    {
+      $match: {
+        category: { $ne: "" },
+        monthKey: { $regex: /^\d{4}-\d{2}$/ },
+      },
+    },
+    {
+      $group: {
+        _id: { category: "$category", month: "$monthKey" },
+        total: { $sum: "$amount" },
+      },
+    },
+  ]);
   const totals = new Map();
-  expenses.forEach((expense) => {
-    const category = normalizeCategory(expense.category);
-    const monthKey = expenseMonthKey(expense.date);
-    if (!category || !monthKey) return;
-    const key = `${category}|${monthKey}`;
-    totals.set(key, (totals.get(key) || 0) + (Number(expense.amount) || 0));
-  });
+  for (const row of rows) {
+    const category = normalizeCategory(row._id.category);
+    const monthKey = budgetMonthKey(row._id.month.slice(0, 4), row._id.month.slice(5, 7));
+    if (!category || !monthKey) continue;
+    totals.set(`${category}|${monthKey}`, row.total);
+  }
   return totals;
 }
 

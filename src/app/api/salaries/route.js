@@ -16,7 +16,7 @@ export async function GET() {
 
   try {
     await connectDB();
-    const records = await Salary.find().sort({ year: -1, month: -1, employeeName: 1 });
+    const records = await Salary.find().sort({ year: -1, month: -1, employeeName: 1 }).lean();
     return NextResponse.json(records.map(serializeSalary));
   } catch (error) {
     return errorResponse(error, "Could not load salaries");

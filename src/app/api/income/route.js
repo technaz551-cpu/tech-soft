@@ -11,7 +11,9 @@ export async function GET(request) {
     await connectDB();
     const month = new URL(request.url).searchParams.get("month");
     if (month) await ensureRecurringMonth(month);
-    const records = await Income.find({ role: { $ne: "template" } }).sort({ date: -1, createdAt: -1 });
+    const records = await Income.find({ role: { $ne: "template" } })
+      .sort({ date: -1, createdAt: -1 })
+      .lean();
     return NextResponse.json(records.map(serializeIncome));
   } catch (error) {
     return errorResponse(error, "Could not load income");

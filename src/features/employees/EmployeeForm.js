@@ -20,6 +20,7 @@ export const emptyEmployeeForm = {
   designation: "",
   department: "",
   joiningDate: "",
+  lastWorkingDate: "",
   employmentType: "",
   workLocation: "",
   currentSalary: "",
@@ -42,6 +43,7 @@ export function employeeToForm(employee) {
     designation: employee.designation || "",
     department: employee.department || "",
     joiningDate: employee.joiningDate || "",
+    lastWorkingDate: employee.lastWorkingDate || "",
     employmentType: employee.employmentType || "",
     workLocation: employee.workLocation || "",
     currentSalary: amountInput(employee.currentSalary),
@@ -123,6 +125,7 @@ export default function EmployeeForm({
       designation: form.get("designation"),
       department: form.get("department"),
       joiningDate: form.get("joiningDate"),
+      lastWorkingDate: form.get("lastWorkingDate"),
       employmentType: form.get("employmentType"),
       workLocation: form.get("workLocation"),
       currentSalary,
@@ -252,6 +255,14 @@ export default function EmployeeForm({
               name="joiningDate"
               type="date"
               defaultValue={initialValues.joiningDate}
+              className={fieldClassName}
+            />
+          </Field>
+          <Field label="Last working date">
+            <input
+              name="lastWorkingDate"
+              type="date"
+              defaultValue={initialValues.lastWorkingDate}
               className={fieldClassName}
             />
           </Field>

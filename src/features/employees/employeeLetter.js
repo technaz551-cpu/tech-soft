@@ -72,6 +72,7 @@ export function letterPlaceholderValues({ employee, organization, company, issue
     designation: String(employee?.designation || "").trim(),
     department: String(employee?.department || "").trim(),
     joiningDate: formatDate(employee?.joiningDate, dateFormat, ""),
+    lastWorkingDate: formatDate(employee?.lastWorkingDate, dateFormat, ""),
     salary: salary > 0 ? formatMoney(salary, currency) : "",
     employmentType: employmentTypeLabel(employee?.employmentType),
     workLocation: workLocationLabel(employee?.workLocation),

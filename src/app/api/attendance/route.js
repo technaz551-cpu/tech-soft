@@ -54,7 +54,7 @@ export async function GET(request) {
     else if (month) filter.date = { $gte: `${month}-01`, $lte: `${month}-31` };
     if (employeeId) filter.employee = employeeId;
 
-    const records = await Attendance.find(filter).sort({ date: -1 });
+    const records = await Attendance.find(filter).sort({ date: -1 }).lean();
     return NextResponse.json({
       date: date || null,
       employeeId: employeeId || null,
@@ -135,7 +135,7 @@ export async function PUT(request) {
         { $set: { dutyApproval: "pending" } },
       );
     }
-    const records = await Attendance.find({ date }).sort({ date: -1 });
+    const records = await Attendance.find({ date }).sort({ date: -1 }).lean();
     return NextResponse.json({
       date,
       records: records.map(serializeAttendance),

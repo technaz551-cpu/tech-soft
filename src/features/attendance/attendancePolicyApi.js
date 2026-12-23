@@ -5,6 +5,7 @@ const attendancePolicyApi = api.injectEndpoints({
     getAttendancePolicy: build.query({
       query: () => "attendance-policy",
       providesTags: [{ type: "AttendancePolicy", id: "CURRENT" }],
+      keepUnusedDataFor: 600,
     }),
     updateAttendancePolicy: build.mutation({
       query: (body) => ({

@@ -9,7 +9,7 @@ export async function GET() {
 
   try {
     await connectDB();
-    const records = await Holiday.find().sort({ date: -1, name: 1 });
+    const records = await Holiday.find().sort({ date: -1, name: 1 }).lean();
     return NextResponse.json(records.map(serializeHoliday));
   } catch (error) {
     return errorResponse(error, "Could not load holidays");

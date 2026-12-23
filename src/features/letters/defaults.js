@@ -13,6 +13,7 @@ export const LETTER_PLACEHOLDERS = [
   { token: "{{subject}}", label: "Employment offer letter" },
   { token: "{{designation}}", label: "Designation" },
   { token: "{{joiningDate}}", label: "Joining date" },
+  { token: "{{lastWorkingDate}}", label: "Last working date" },
   { token: "{{salary}}", label: "Monthly salary" },
   { token: "{{employmentType}}", label: "Employment type" },
   { token: "{{workLocation}}", label: "Work location" },

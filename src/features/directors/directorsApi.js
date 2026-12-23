@@ -4,6 +4,7 @@ const directorsApi = api.injectEndpoints({
   endpoints: (build) => ({
     getDirectors: build.query({
       query: () => "directors",
+      keepUnusedDataFor: 600,
       providesTags: (result) =>
         result
           ? [

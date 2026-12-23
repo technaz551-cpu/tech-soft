@@ -16,7 +16,7 @@ import {
 const FONT_SIZES = [10, 11, 12, 14, 16, 18, 20, 24, 28];
 const FONTS = ["Calibri", "Arial", "Times New Roman", "Georgia", "Verdana"];
 const GROUPS = [
-  { label: "Employee", tokens: ["employeeName", "fatherName", "cnicNumber", "firstName", "designation", "department", "joiningDate", "salary", "employmentType", "subject", "workLocation", "email", "phone", "employmentState"] },
+  { label: "Employee", tokens: ["employeeName", "fatherName", "cnicNumber", "firstName", "designation", "department", "joiningDate", "lastWorkingDate", "salary", "employmentType", "subject", "workLocation", "email", "phone", "employmentState"] },
   { label: "Company", tokens: ["companyLogo", "companyName", "companyAddress", "companyPhone", "companyEmail", "companyWebsite"] },
   { label: "Letter", tokens: ["date", "signature"] },
 ];

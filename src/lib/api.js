@@ -21,5 +21,10 @@ export const api = createApi({
     "Out",
   ],
   refetchOnFocus: false,
+  refetchOnReconnect: true,
+  /** Keep list data warm while navigating between sidebar pages. */
+  keepUnusedDataFor: 300,
+  /** Refetch on revisit only when cache is older than this (seconds). */
+  refetchOnMountOrArgChange: 60,
   endpoints: () => ({}),
 });

@@ -5,6 +5,7 @@ const letterTemplatesApi = api.injectEndpoints({
     getLetterTemplates: build.query({
       query: () => "letter-templates",
       providesTags: [{ type: "LetterTemplate", id: "LIST" }],
+      keepUnusedDataFor: 600,
     }),
     updateLetterTemplate: build.mutation({
       query: (body) => ({

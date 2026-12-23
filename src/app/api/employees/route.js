@@ -15,7 +15,7 @@ export async function GET() {
   try {
     await connectDB();
     await removeLegacySalary();
-    const employees = await Employee.find().select("-profileImage").sort({ fullName: 1 });
+    const employees = await Employee.find().select("-profileImage").sort({ fullName: 1 }).lean();
     return NextResponse.json(employees.map(serializeEmployee));
   } catch (error) {
     return errorResponse(error, "Could not load employees");

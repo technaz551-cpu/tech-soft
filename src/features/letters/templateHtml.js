@@ -93,6 +93,9 @@ export function fillLetterHtml(html, values) {
     if (!Object.prototype.hasOwnProperty.call(values || {}, key)) return match;
     return escapeHtml(values[key] ?? "");
   });
+  if (Object.prototype.hasOwnProperty.call(values || {}, "lastWorkingDate")) {
+    result = result.replace(/\[Last Working Date\]/g, escapeHtml(values.lastWorkingDate ?? ""));
+  }
   return result;
 }
 

@@ -5,6 +5,7 @@ const organizationApi = api.injectEndpoints({
     getOrganization: build.query({
       query: () => "organization",
       providesTags: [{ type: "Organization", id: "CURRENT" }],
+      keepUnusedDataFor: 600,
     }),
     updateOrganization: build.mutation({
       query: (body) => ({
