@@ -1,4 +1,18 @@
+"use client";
+
 import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
+import {
+  useGetAttendancePolicyQuery,
+  useUpdateAttendancePolicyMutation,
+} from "@/features/attendance/attendancePolicyApi";
+import {
+  DEFAULT_WEEKLY_OFF_DAYS,
+  WEEKDAY_OPTIONS,
+  formatWeeklyOffDayLabels,
+  normalizeWeeklyOffDays,
+} from "@/features/attendance/weeklyOff";
+import { apiErrorMessage } from "@/lib/format";
 
 const ATTENDANCE_RULES = [
   {
@@ -29,6 +43,45 @@ const ATTENDANCE_RULES = [
 ];
 
 export default function AttendanceSalaryPolicyPage() {
+  const { data: policy, isLoading } = useGetAttendancePolicyQuery();
+  const [updatePolicy, { isLoading: saving }] = useUpdateAttendancePolicyMutation();
+  const [selectedDays, setSelectedDays] = useState(() => [...DEFAULT_WEEKLY_OFF_DAYS]);
+  const [formError, setFormError] = useState("");
+  const [message, setMessage] = useState("");
+
+  const savedDays = useMemo(
+    () => normalizeWeeklyOffDays(policy?.weeklyOffDays ?? DEFAULT_WEEKLY_OFF_DAYS),
+    [policy?.weeklyOffDays],
+  );
+
+  useEffect(() => {
+    setSelectedDays(savedDays);
+  }, [savedDays]);
+
+  const weeklyOffLabel = formatWeeklyOffDayLabels(selectedDays);
+
+  async function saveWeeklyOff(event) {
+    event.preventDefault();
+    setFormError("");
+    setMessage("");
+    try {
+      await updatePolicy({ weeklyOffDays: selectedDays }).unwrap();
+      setMessage("Weekly off days saved.");
+    } catch (error) {
+      setFormError(apiErrorMessage(error, "Could not save weekly off days"));
+    }
+  }
+
+  function toggleDay(value) {
+    setSelectedDays((current) => {
+      const set = new Set(current);
+      if (set.has(value)) set.delete(value);
+      else set.add(value);
+      return normalizeWeeklyOffDays([...set]);
+    });
+    setMessage("");
+  }
+
   return (
     <div className="flex flex-col gap-5">
       <header>
@@ -46,6 +99,53 @@ export default function AttendanceSalaryPolicyPage() {
           Salary is paid in the month after the attendance month. December attendance is paid as the January salary.
         </p>
       </header>
+
+      <PolicyCard title="Weekly off days">
+        <p className="mb-4 text-sm text-muted">
+          Choose which weekdays repeat as Weekly Off every week in Attendance, Salaries, and Reports. Public holidays stay separate and are managed under Settings → Holidays.
+        </p>
+        {isLoading ? <p className="text-sm text-muted">Loading weekly off settings…</p> : null}
+        <form onSubmit={saveWeeklyOff} className="flex flex-col gap-4">
+          <fieldset>
+            <legend className="sr-only">Weekly off days</legend>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              {WEEKDAY_OPTIONS.map((item) => (
+                <label
+                  key={item.value}
+                  className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-theme-border px-4 py-3 text-sm text-foreground transition hover:bg-sidebar"
+                >
+                  <input
+                    type="checkbox"
+                    checked={selectedDays.includes(item.value)}
+                    onChange={() => toggleDay(item.value)}
+                    disabled={isLoading || saving}
+                    className="h-4 w-4 rounded border-theme-border text-primary focus:ring-primary"
+                  />
+                  <span className="font-medium">{item.label}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <p className="text-sm text-muted">
+            Selected: <span className="font-medium text-foreground">{weeklyOffLabel}</span>
+          </p>
+          {formError ? (
+            <p className="text-sm text-absent" role="alert">
+              {formError}
+            </p>
+          ) : null}
+          {message ? <p className="text-sm font-medium text-success">{message}</p> : null}
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={isLoading || saving}
+              className="rounded-xl bg-primary px-5 py-2.5 text-sm font-medium text-white transition hover:bg-primary-hover disabled:opacity-60"
+            >
+              {saving ? "Saving…" : "Save weekly off days"}
+            </button>
+          </div>
+        </form>
+      </PolicyCard>
 
       <PolicyCard title="Pay month">
         <ul className="grid gap-3 text-sm text-foreground sm:grid-cols-2">
@@ -68,17 +168,17 @@ export default function AttendanceSalaryPolicyPage() {
           ))}
         </div>
         <p className="mt-4 text-sm text-muted">
-          Only Present, approved Leave, Half Day, Weekly Off, and Paid Holidays are paid. Half Day is paid at 50%. Unmarked working days are deducted the same as Absent. Saturday and Sunday Weekly Off and Paid Holidays are not deducted.
+          Only Present, approved Leave, Half Day, Weekly Off, and Paid Holidays are paid. Half Day is paid at 50%. Unmarked working days are deducted the same as Absent. Configured Weekly Off days and Paid Holidays are not deducted.
         </p>
       </PolicyCard>
 
       <PolicyCard title="Weekly off">
         <ul className="grid gap-3 text-sm text-foreground sm:grid-cols-2">
           <PolicyPoint title="Weekly Off">
-            Saturday and Sunday are fixed Weekly Off days. An employee who is unmarked or absent is shown as Weekly Off and cannot be marked Absent. Weekly Off is paid and is not deducted.
+            On selected weekly off days, an employee who is unmarked or absent is shown as Weekly Off and cannot be marked Absent. Weekly Off is paid and is not deducted.
           </PolicyPoint>
           <PolicyPoint title="Weekly Off Duty">
-            An employee who works on Saturday or Sunday can be marked Present. That day is shown as Present (Weekly Off Duty).
+            An employee who works on a weekly off day can be marked Present. That day is shown as Present (Weekly Off Duty).
           </PolicyPoint>
         </ul>
       </PolicyCard>
@@ -86,16 +186,16 @@ export default function AttendanceSalaryPolicyPage() {
       <PolicyCard title="Holidays">
         <ul className="grid gap-3 text-sm text-foreground sm:grid-cols-2">
           <PolicyPoint title="Paid or Unpaid">
-            A holiday has a date, a name, and a type of Paid or Unpaid. Both types are shown the same way in attendance. A paid holiday is not deducted. An unpaid holiday is deducted as one day, monthly salary ÷ 30, including when it falls on Saturday or Sunday, unless that day is Present, approved Leave, or Half Day. An approved duty day pays the same extra day for either type.
+            A holiday has a date, a name, and a type of Paid or Unpaid. Both types are shown the same way in attendance. A paid holiday is not deducted. An unpaid holiday is deducted as one day, monthly salary ÷ 30, including when it falls on a weekly off day, unless that day is Present, approved Leave, or Half Day. An approved duty day pays the same extra day for either type.
           </PolicyPoint>
           <PolicyPoint title="Holiday">
             On that date, an employee who is unmarked or absent is shown as Holiday instead of Absent or Unmarked, and cannot be marked Absent.
           </PolicyPoint>
           <PolicyPoint title="Holiday Duty">
-            An employee who works can be marked Present. That day is shown as Present (Holiday Duty). A holiday on Saturday or Sunday is shown as a holiday, not as Weekly Off.
+            An employee who works can be marked Present. That day is shown as Present (Holiday Duty). A public holiday takes priority over Weekly Off on the same date.
           </PolicyPoint>
           <PolicyPoint title="Other marks">
-            Leave and Half Day saved on a Saturday, Sunday, or holiday stay as Leave and Half Day. They are paid the same way as on a working day: Leave in full, Half Day at 50%.
+            Leave and Half Day saved on a weekly off day or holiday stay as Leave and Half Day. They are paid the same way as on a working day: Leave in full, Half Day at 50%.
           </PolicyPoint>
         </ul>
       </PolicyCard>

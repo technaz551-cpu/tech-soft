@@ -1,6 +1,13 @@
 import { monthlySalary } from "@/features/salaries/calculate";
 import { defaultLetterTemplate, letterTypeLabel } from "@/features/letters/defaults";
-import { fillLetterHtml, letterDocumentHtml, templateToEditorHtml } from "@/features/letters/templateHtml";
+import {
+  applyLetterSheetElementLayout,
+  fillLetterHtml,
+  isLetterBanner,
+  letterDocumentHtml,
+  LETTER_A4_WIDTH_PX,
+  templateToEditorHtml,
+} from "@/features/letters/templateHtml";
 import { localDateKey } from "@/lib/format";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -106,43 +113,87 @@ async function drawHtmlLetter(doc, html) {
   try {
     const imported = await import("html2canvas");
     const html2canvas = imported.default || imported;
-    const canvas = await html2canvas(host, {
-      scale: 2,
-      backgroundColor: "#ffffff",
-      useCORS: true,
-      width: 794,
-      windowWidth: 794,
-    });
-    const pageHeightPx = Math.floor(canvas.width * (297 / 210));
     const sheet = host.firstElementChild;
-    const footer = sheet?.querySelector?.('[data-letter-part="footer"]');
-    const scale = sheet?.offsetWidth ? canvas.width / sheet.offsetWidth : 1;
-    const footerTop = footer ? footer.offsetTop * scale : canvas.height;
-    const footerBottom = footer ? footerTop + footer.offsetHeight * scale : canvas.height;
-    const cutsFooter = footerTop < pageHeightPx && footerBottom > pageHeightPx && canvas.height <= pageHeightPx * 1.05;
-    if (canvas.height <= pageHeightPx || cutsFooter) {
-      doc.addImage(canvas.toDataURL("image/jpeg", 0.95), "JPEG", 0, 0, 210, canvas.height <= pageHeightPx ? (canvas.height / canvas.width) * 210 : 297);
+    const banner = [...(sheet?.querySelectorAll('[data-letter-part="header"] img, [data-letter-part="footer"] img') || [])].some(
+      (img) => isLetterBanner(img),
+    );
+    if (sheet) applyLetterSheetElementLayout(sheet, { banner });
+    const sheetPadding = sheet?.style?.padding || "";
+    const footerEl = sheet?.querySelector('[data-letter-part="footer"]');
+    const footerMarkup = footerEl?.outerHTML || "";
+
+    const capture = (node) =>
+      html2canvas(node, {
+        scale: 2,
+        backgroundColor: "#ffffff",
+        useCORS: true,
+        width: LETTER_A4_WIDTH_PX,
+        windowWidth: LETTER_A4_WIDTH_PX,
+      });
+
+    const fullCanvas = await capture(host);
+    const pageHeightPx = Math.floor(fullCanvas.width * (297 / 210));
+
+    if (fullCanvas.height <= pageHeightPx * 1.03) {
+      const heightMm = (fullCanvas.height / fullCanvas.width) * 210;
+      doc.addImage(fullCanvas.toDataURL("image/jpeg", 0.95), "JPEG", 0, 0, 210, Math.min(heightMm, 297));
       return;
     }
+
+    if (footerEl) footerEl.remove();
+    if (sheet) sheet.style.minHeight = "auto";
+
+    const contentCanvas = await capture(host);
+    const footerCanvas = footerMarkup ? await renderLetterFooterCanvas(html2canvas, footerMarkup, sheetPadding, banner) : null;
+    const footerHeight = footerCanvas?.height || 0;
+    const sliceHeight = Math.max(1, pageHeightPx - footerHeight);
+
     let offset = 0;
     let page = 0;
-    while (offset < canvas.height && page < 8) {
-      const sliceHeight = Math.min(pageHeightPx, canvas.height - offset);
+    while (offset < contentCanvas.height && page < 12) {
+      const chunkHeight = Math.min(sliceHeight, contentCanvas.height - offset);
       const pageCanvas = document.createElement("canvas");
-      pageCanvas.width = canvas.width;
-      pageCanvas.height = sliceHeight;
+      pageCanvas.width = contentCanvas.width;
+      pageCanvas.height = pageHeightPx;
       const context = pageCanvas.getContext("2d");
       context.fillStyle = "#ffffff";
       context.fillRect(0, 0, pageCanvas.width, pageCanvas.height);
-      context.drawImage(canvas, 0, offset, canvas.width, sliceHeight, 0, 0, canvas.width, sliceHeight);
+      context.drawImage(contentCanvas, 0, offset, contentCanvas.width, chunkHeight, 0, 0, contentCanvas.width, chunkHeight);
+      if (footerCanvas) {
+        context.drawImage(footerCanvas, 0, pageHeightPx - footerHeight, footerCanvas.width, footerHeight);
+      }
       if (page > 0) doc.addPage();
-      const heightMm = (sliceHeight / canvas.width) * 210;
-      doc.addImage(pageCanvas.toDataURL("image/jpeg", 0.95), "JPEG", 0, 0, 210, heightMm);
-      offset += pageHeightPx;
+      doc.addImage(pageCanvas.toDataURL("image/jpeg", 0.95), "JPEG", 0, 0, 210, 297);
+      offset += sliceHeight;
       page += 1;
     }
   } finally {
     host.remove();
+  }
+}
+
+async function renderLetterFooterCanvas(html2canvas, footerMarkup, sheetPadding, banner) {
+  const footerHost = document.createElement("div");
+  footerHost.style.position = "fixed";
+  footerHost.style.left = "0";
+  footerHost.style.top = "0";
+  footerHost.style.zIndex = "-1";
+  footerHost.style.pointerEvents = "none";
+  footerHost.style.background = "#ffffff";
+  footerHost.style.width = `${LETTER_A4_WIDTH_PX}px`;
+  const padding = sheetPadding || (banner ? "0" : "48px 56px 56px");
+  footerHost.innerHTML = `<div class="letter-sheet" style="width:${LETTER_A4_WIDTH_PX}px;box-sizing:border-box;background:#ffffff;padding:${padding};">${footerMarkup}</div>`;
+  document.body.appendChild(footerHost);
+  try {
+    return await html2canvas(footerHost, {
+      scale: 2,
+      backgroundColor: "#ffffff",
+      useCORS: true,
+      width: LETTER_A4_WIDTH_PX,
+      windowWidth: LETTER_A4_WIDTH_PX,
+    });
+  } finally {
+    footerHost.remove();
   }
 }
 

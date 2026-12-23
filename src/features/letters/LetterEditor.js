@@ -2,7 +2,16 @@
 
 import { useEffect, useRef, useState } from "react";
 import { LETTER_PLACEHOLDERS } from "@/features/letters/defaults";
-import { composeLetterHtml, fitLetterBand, isLetterBanner, logoImageHtml, splitLetterHtml, tightenLetterSpacing } from "@/features/letters/templateHtml";
+import {
+  applyLetterSheetElementLayout,
+  composeLetterHtml,
+  fitLetterBand,
+  isLetterBanner,
+  logoImageHtml,
+  LETTER_SHEET_CLASS,
+  splitLetterHtml,
+  tightenLetterSpacing,
+} from "@/features/letters/templateHtml";
 
 const FONT_SIZES = [10, 11, 12, 14, 16, 18, 20, 24, 28];
 const FONTS = ["Calibri", "Arial", "Times New Roman", "Georgia", "Verdana"];
@@ -42,11 +51,11 @@ export default function LetterEditor({ initialHtml, companyLogo, onChange, onImp
       fitLetterBand(footerRef.current);
       tightenLetterSpacing(bodyRef.current);
     }
-    const sheet = pageRef.current?.querySelector(".letter-sheet");
-    if (sheet) sheet.style.padding = banner ? "0" : "32px 40px";
+    const sheet = pageRef.current?.querySelector(`.${LETTER_SHEET_CLASS}`);
+    if (sheet) applyLetterSheetElementLayout(sheet, { banner });
     if (bodyRef.current) bodyRef.current.style.padding = banner ? "0 72px" : "";
     for (const region of [headerRef.current, footerRef.current]) {
-      if (region) region.style.padding = "0";
+      if (region) region.style.padding = banner ? "0" : "";
     }
     document.execCommand("styleWithCSS", false, true);
     document.execCommand("defaultParagraphSeparator", false, "p");
@@ -322,9 +331,13 @@ export default function LetterEditor({ initialHtml, companyLogo, onChange, onImp
         </div>
       ) : null}
       <div ref={pageRef} className="overflow-auto bg-[#F5F3FF] px-4 py-4">
-        <div className="letter-sheet mx-auto min-h-[1123px] w-[794px] bg-white text-[#2e1065] shadow-sm [&_h1]:mb-2 [&_h1]:text-2xl [&_h1]:font-bold [&_h2]:mb-2 [&_h2]:text-xl [&_h2]:font-bold [&_img]:max-w-full [&_ol]:list-decimal [&_ol]:pl-5 [&_table]:my-2 [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-[#ddd6fe] [&_td]:p-2 [&_td]:align-top [&_th]:border [&_th]:border-[#ddd6fe] [&_th]:p-2 [&_ul]:list-disc [&_ul]:pl-5" style={{ fontFamily: "Calibri, 'Segoe UI', Arial, sans-serif", fontSize: "12pt", lineHeight: 1.45 }}>
+        <div
+          className={`${LETTER_SHEET_CLASS} mx-auto flex min-h-[1123px] w-[794px] flex-col bg-white text-[#2e1065] shadow-sm [&_h1]:mb-2 [&_h1]:text-2xl [&_h1]:font-bold [&_h2]:mb-2 [&_h2]:text-xl [&_h2]:font-bold [&_img]:max-w-full [&_ol]:list-decimal [&_ol]:pl-5 [&_table]:my-2 [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-[#ddd6fe] [&_td]:p-2 [&_td]:align-top [&_th]:border [&_th]:border-[#ddd6fe] [&_th]:p-2 [&_ul]:list-disc [&_ul]:pl-5`}
+          style={{ fontFamily: "Calibri, 'Segoe UI', Arial, sans-serif", fontSize: "12pt", lineHeight: 1.45 }}
+        >
           <div
             ref={headerRef}
+            data-letter-part="header"
             role="textbox"
             aria-multiline="true"
             aria-label="Letter header"
@@ -333,10 +346,11 @@ export default function LetterEditor({ initialHtml, companyLogo, onChange, onImp
             onInput={sync}
             onMouseUp={rememberSelection}
             onKeyUp={rememberSelection}
-            className="outline-none [&_img]:!mb-0 [&_p]:!mb-0"
+            className="shrink-0 outline-none [&_img]:!mb-0 [&_p]:!mb-0"
           />
           <div
             ref={bodyRef}
+            data-letter-part="body"
             role="textbox"
             aria-multiline="true"
             aria-label="Letter content"
@@ -345,10 +359,11 @@ export default function LetterEditor({ initialHtml, companyLogo, onChange, onImp
             onInput={sync}
             onMouseUp={rememberSelection}
             onKeyUp={rememberSelection}
-            className="outline-none"
+            className="min-h-0 flex-1 outline-none"
           />
           <div
             ref={footerRef}
+            data-letter-part="footer"
             role="textbox"
             aria-multiline="true"
             aria-label="Letter footer"
@@ -357,7 +372,7 @@ export default function LetterEditor({ initialHtml, companyLogo, onChange, onImp
             onInput={sync}
             onMouseUp={rememberSelection}
             onKeyUp={rememberSelection}
-            className="outline-none [&_img]:!mb-0 [&_p]:!mb-0"
+            className="mt-auto shrink-0 outline-none [&_img]:!mb-0 [&_p]:!mb-0"
           />
         </div>
       </div>

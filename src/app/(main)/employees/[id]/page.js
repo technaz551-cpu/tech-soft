@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useGetAttendanceQuery } from "@/features/attendance/attendanceApi";
 import DutyReview from "@/features/attendance/DutyReview";
 import { countedStatus, displayAttendance, offDatesInMonth } from "@/features/attendance/display";
+import { DEFAULT_WEEKLY_OFF_DAYS, normalizeWeeklyOffDays } from "@/features/attendance/weeklyOff";
 import { useGetHolidaysQuery } from "@/features/holidays/holidaysApi";
 import {
   useDeleteEmployeeMutation,
@@ -53,6 +54,10 @@ export default function EmployeeDetailPage() {
   });
   const { data: holidays = [], isLoading: loadingHolidays } = useGetHolidaysQuery();
   const organizationQuery = useGetOrganizationQuery();
+  const weeklyOffDays = useMemo(
+    () => normalizeWeeklyOffDays(organizationQuery.data?.weeklyOffDays ?? DEFAULT_WEEKLY_OFF_DAYS),
+    [organizationQuery.data?.weeklyOffDays],
+  );
   const templatesQuery = useGetLetterTemplatesQuery();
   const [deleteEmployee, { isLoading: deleting }] = useDeleteEmployeeMutation();
   const [deleteError, setDeleteError] = useState("");
@@ -205,7 +210,14 @@ export default function EmployeeDetailPage() {
   const payYear = payKey.slice(0, 4);
   const payMonth = payKey.slice(5, 7);
   const savedMonthAttendance = history.filter((record) => String(record.date || "").startsWith(monthKey));
-  const monthAttendance = attendanceHistory(savedMonthAttendance, monthKey, holidays, employee.joiningDate, today);
+  const monthAttendance = attendanceHistory(
+    savedMonthAttendance,
+    monthKey,
+    holidays,
+    employee.joiningDate,
+    today,
+    weeklyOffDays,
+  );
   const salaryRows = [...salaryHistory].sort((left, right) =>
     periodKey(right.year, right.month).localeCompare(periodKey(left.year, left.month)),
   );
@@ -219,12 +231,14 @@ export default function EmployeeDetailPage() {
     month: payMonth,
     records: history,
     holidays,
+    weeklyOffDays,
   });
   const periodCounts = salaryPeriodCounts(salaryRecord, calculated);
   const counts = Object.fromEntries(
     ATTENDANCE_META.map((item) => [
       item.status,
-      monthAttendance.filter((record) => countedStatus(record.status, record.date, holidays) === item.status).length,
+      monthAttendance.filter((record) => countedStatus(record.status, record.date, holidays, weeklyOffDays) === item.status)
+        .length,
     ]),
   );
   const salaryFigures = salaryCardFigures(salaryRecord);
@@ -451,7 +465,7 @@ export default function EmployeeDetailPage() {
             </thead>
             <tbody>
               {attendanceRows.map((record) => {
-                const display = displayAttendance(record.status, record.date, holidays);
+                const display = displayAttendance(record.status, record.date, holidays, weeklyOffDays);
                 const meta = ATTENDANCE_META.find((item) => item.status === record.status);
                 return (
                   <tr key={record.id} className="border-b border-theme-border last:border-b-0">
@@ -466,7 +480,7 @@ export default function EmployeeDetailPage() {
                       </span>
                     </td>
                     <td className="px-5 py-3">
-                      <DutyReview record={record} holidays={holidays} readOnly />
+                      <DutyReview record={record} holidays={holidays} weeklyOffDays={weeklyOffDays} readOnly />
                     </td>
                     <td className="px-5 py-3 text-muted">{record.note || "—"}</td>
                   </tr>
@@ -576,7 +590,14 @@ export default function EmployeeDetailPage() {
                 {salaryPageRows.map((record) => {
                   const selected = record.year === payYear && record.month === payMonth;
                   const worked = salaryAttendanceLabel(record);
-                  const counted = historyCounts(record, employee, history, holidays, !loadingAttendance && !loadingHolidays);
+                  const counted = historyCounts(
+                    record,
+                    employee,
+                    history,
+                    holidays,
+                    !loadingAttendance && !loadingHolidays,
+                    weeklyOffDays,
+                  );
                   return (
                     <tr
                       key={record.id}
@@ -969,7 +990,7 @@ function PagerButton({ children, disabled, onClick }) {
   );
 }
 
-function historyCounts(record, employee, attendanceRecords, holidays, attendanceReady) {
+function historyCounts(record, employee, attendanceRecords, holidays, attendanceReady, weeklyOffDays) {
   const locked = record.status === "paid" || record.adjusted === true;
   if (locked || !attendanceReady) {
     return {
@@ -983,6 +1004,7 @@ function historyCounts(record, employee, attendanceRecords, holidays, attendance
     month: record.month,
     records: attendanceRecords,
     holidays,
+    weeklyOffDays,
   });
   return {
     unmarked: Number(calculated.unmarked) || 0,
@@ -1151,9 +1173,9 @@ function CalcIcon() {
   );
 }
 
-function attendanceHistory(records, monthKey, holidays, joiningDate, today) {
+function attendanceHistory(records, monthKey, holidays, joiningDate, today, weeklyOffDays) {
   const byDate = new Map(records.map((record) => [record.date, record]));
-  for (const date of offDatesInMonth(monthKey, holidays, joiningDate, today)) {
+  for (const date of offDatesInMonth(monthKey, holidays, joiningDate, today, weeklyOffDays)) {
     if (!byDate.has(date)) {
       byDate.set(date, { id: `off-${date}`, date, status: "", note: "" });
     }

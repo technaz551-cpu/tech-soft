@@ -1,4 +1,4 @@
-import { isWeeklyOffKey } from "@/features/attendance/sunday";
+import { DEFAULT_WEEKLY_OFF_DAYS, isWeeklyOffKey } from "@/features/attendance/weeklyOff";
 
 export const FIRST_SALARY_NOTE = "First salary next month";
 export const SALARY_DAY_DIVISOR = 30;
@@ -64,7 +64,14 @@ function holidayTypes(holidays) {
   return types;
 }
 
-export function calculateSalary({ employee, year, month, records, holidays }) {
+export function calculateSalary({
+  employee,
+  year,
+  month,
+  records,
+  holidays,
+  weeklyOffDays = DEFAULT_WEEKLY_OFF_DAYS,
+}) {
   const previous = previousPeriod(year, month);
   const empty = {
     present: 0,
@@ -109,7 +116,7 @@ export function calculateSalary({ employee, year, month, records, holidays }) {
     const record = byDate.get(date);
     const status = record?.status || "";
     const offType = holidayType.get(date) || "";
-    const weeklyOff = isWeeklyOffKey(date);
+    const weeklyOff = isWeeklyOffKey(date, weeklyOffDays);
     if (status === "present" && record?.dutyApproval === "approved" && (offType || weeklyOff)) {
       dutyDays += 1;
     }

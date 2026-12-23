@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useGetAttendanceQuery } from "@/features/attendance/attendanceApi";
+import { useGetAttendancePolicyQuery } from "@/features/attendance/attendancePolicyApi";
 import { calendarKind, displayAttendance } from "@/features/attendance/display";
-import { isWeeklyOffKey } from "@/features/attendance/sunday";
+import { DEFAULT_WEEKLY_OFF_DAYS, isWeeklyOffKey, normalizeWeeklyOffDays } from "@/features/attendance/weeklyOff";
 import { useGetEmployeesQuery } from "@/features/employees/employeesApi";
 import { useGetHolidaysQuery } from "@/features/holidays/holidaysApi";
 import { apiErrorMessage, localDateKey } from "@/lib/format";
@@ -76,7 +77,7 @@ function holidayTypes(holidays) {
   return types;
 }
 
-function reportMonthCounts(employee, records, holidays, monthKey, today) {
+function reportMonthCounts(employee, records, holidays, monthKey, today, weeklyOffDays) {
   const counts = emptyCounts();
   const year = Number(monthKey.slice(0, 4));
   const month = Number(monthKey.slice(5, 7));
@@ -107,15 +108,15 @@ function reportMonthCounts(employee, records, holidays, monthKey, today) {
     const record = byDate.get(date);
     const status = record?.status || "";
     const offType = holidayType.get(date) || "";
-    const weeklyOff = isWeeklyOffKey(date);
-    const { kind } = calendarKind(date, holidays);
+    const weeklyOff = isWeeklyOffKey(date, weeklyOffDays);
+    const { kind } = calendarKind(date, holidays, weeklyOffDays);
 
     if (status === "present" && record?.dutyApproval === "approved") {
       if (offType) counts["holiday-duty"] += 1;
       else if (weeklyOff) counts["weekly-off-duty"] += 1;
     }
 
-    const shown = displayAttendance(status, date, holidays);
+    const shown = displayAttendance(status, date, holidays, weeklyOffDays);
     if (shown?.label === "Weekly Off") {
       counts["weekly-off"] += 1;
       continue;
@@ -196,6 +197,11 @@ export default function EmployeeAttendanceReportPage() {
     error: attendanceError,
   } = useGetAttendanceQuery({ month: monthKey });
   const { data: holidays = EMPTY_LIST, isLoading: loadingHolidays } = useGetHolidaysQuery();
+  const { data: attendancePolicy } = useGetAttendancePolicyQuery();
+  const weeklyOffDays = useMemo(
+    () => normalizeWeeklyOffDays(attendancePolicy?.weeklyOffDays ?? DEFAULT_WEEKLY_OFF_DAYS),
+    [attendancePolicy?.weeklyOffDays],
+  );
 
   const employees = employeeData ?? EMPTY_LIST;
   const records = attendance?.records ?? EMPTY_LIST;
@@ -204,7 +210,7 @@ export default function EmployeeAttendanceReportPage() {
   const rows = useMemo(() => {
     return employees
       .map((employee) => {
-        const counts = reportMonthCounts(employee, records, holidays, monthKey, today);
+        const counts = reportMonthCounts(employee, records, holidays, monthKey, today, weeklyOffDays);
         return {
           id: employee.id,
           name: employee.fullName,
@@ -215,7 +221,7 @@ export default function EmployeeAttendanceReportPage() {
         };
       })
       .sort((left, right) => left.name.localeCompare(right.name));
-  }, [employees, records, holidays, monthKey, today]);
+  }, [employees, records, holidays, monthKey, today, weeklyOffDays]);
 
   const visible = useMemo(() => {
     const term = query.trim().toLowerCase();

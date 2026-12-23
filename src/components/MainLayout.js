@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 const MENU = [
   {
@@ -31,6 +31,7 @@ const MENU = [
       { label: "Income", href: "/income" },
       { label: "Expenses", href: "/expenses" },
       { label: "Budget", href: "/budget" },
+      { label: "Directors", href: "/directors" },
       { label: "Out", href: "/out" },
     ],
   },
@@ -125,6 +126,16 @@ const PAGE_META = [
     subtitle: "Planned spending and limits",
   },
   {
+    test: (path) => path === "/directors",
+    title: "Directors",
+    subtitle: "Company directors and ownership share",
+  },
+  {
+    test: (path) => path.startsWith("/directors/"),
+    title: "Director details",
+    subtitle: "Full director record",
+  },
+  {
     test: (path) => path === "/out",
     title: "Out",
     subtitle: "Outgoing payments and transfers",
@@ -173,7 +184,7 @@ export default function MainLayout({ children }) {
   const pathname = usePathname();
   const router = useRouter();
   const [loggingOut, setLoggingOut] = useState(false);
-  const [openMenus, setOpenMenus] = useState(() => new Set());
+  const [menuExpand, setMenuExpand] = useState({ mode: "route", openId: null });
   const page = PAGE_META.find((item) => item.test(pathname)) || {
     title: "Technaz",
     subtitle: "Admin workspace",
@@ -183,21 +194,31 @@ export default function MainLayout({ children }) {
     pathname === "/income" ||
     pathname === "/expenses" ||
     pathname === "/budget" ||
+    pathname === "/directors" ||
+    pathname === "/out" ||
     pathname === "/reports/employee-attendance" ||
     pathname === "/reports/income-report" ||
     pathname === "/salaries";
 
-  function toggleMenu(id) {
-    setOpenMenus((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
+  useEffect(() => {
+    setMenuExpand({ mode: "route", openId: null });
+  }, [pathname]);
+
+  function toggleMenu(id, items) {
+    setMenuExpand((prev) => {
+      const routeOpen = isChildActive(pathname, items);
+      if (prev.mode === "route") {
+        if (routeOpen) return { mode: "manual", openId: null };
+        return { mode: "manual", openId: id };
+      }
+      if (prev.openId === id) return { mode: "manual", openId: null };
+      return { mode: "manual", openId: id };
     });
   }
 
   function isMenuOpen(id, items) {
-    return isChildActive(pathname, items) || openMenus.has(id);
+    if (menuExpand.mode === "manual") return menuExpand.openId === id;
+    return isChildActive(pathname, items);
   }
 
   async function handleLogout() {
@@ -247,7 +268,7 @@ export default function MainLayout({ children }) {
               <div key={entry.id} className="flex flex-col gap-1">
                 <button
                   type="button"
-                  onClick={() => toggleMenu(entry.id)}
+                  onClick={() => toggleMenu(entry.id, entry.items)}
                   aria-expanded={open}
                   className={navButtonClass(false, childActive)}
                 >

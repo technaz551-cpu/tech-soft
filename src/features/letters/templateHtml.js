@@ -15,6 +15,18 @@ const STYLE_KEYS = new Set([
 
 export const SIGNATURE_HTML = `<span style="display:inline-block;min-width:220px;margin-top:28px;border-top:1.5px solid #8b5cf6;padding-top:6px;color:#7c6fa6;font-size:12px;">Authorized signature</span>`;
 
+export const LETTER_A4_WIDTH_PX = 794;
+export const LETTER_A4_MIN_HEIGHT_PX = 1123;
+export const LETTER_SHEET_CLASS = "letter-sheet";
+
+const LETTER_PART_LAYOUT = {
+  header: "flex-shrink:0;margin:0;padding:0;border:0;",
+  body: "flex:1 1 auto;margin:0;min-height:0;",
+  footer: "flex-shrink:0;margin-left:0;margin-right:0;margin-bottom:0;margin-top:auto;padding:0;border:0;",
+};
+
+const LETTER_SHEET_LAYOUT = `display:flex;flex-direction:column;width:${LETTER_A4_WIDTH_PX}px;min-height:${LETTER_A4_MIN_HEIGHT_PX}px;box-sizing:border-box;`;
+
 export function isHtmlTemplate(value) {
   return /<(p|div|table|h[1-6]|ul|ol|br|span|strong|em|li|td)\b/i.test(String(value || ""));
 }
@@ -92,9 +104,9 @@ export function logoImageHtml(src) {
 
 export function composeLetterHtml({ header, body, footer }) {
   return [
-    `<header data-letter-part="header" style="margin:0;padding:0;border:0;">${header || "<p><br></p>"}</header>`,
-    `<main data-letter-part="body">${body || "<p><br></p>"}</main>`,
-    `<footer data-letter-part="footer" style="margin:0;padding:0;border:0;">${footer || "<p><br></p>"}</footer>`,
+    `<header data-letter-part="header" style="${LETTER_PART_LAYOUT.header}">${header || "<p><br></p>"}</header>`,
+    `<main data-letter-part="body" style="${LETTER_PART_LAYOUT.body}">${body || "<p><br></p>"}</main>`,
+    `<footer data-letter-part="footer" style="${LETTER_PART_LAYOUT.footer}">${footer || "<p><br></p>"}</footer>`,
   ].join("");
 }
 
@@ -141,19 +153,69 @@ export function applyLetterPageLayout(html) {
   const root = parsed.body.firstElementChild;
   if (!root) return { html: "", banner: false };
   const banner = [...root.querySelectorAll('[data-letter-part="header"] img, [data-letter-part="footer"] img')].some((img) => isLetterBanner(img));
-  if (!banner) return { html: root.innerHTML, banner: false };
+  if (!banner) {
+    stampLetterPartFlexLayout(root);
+    return { html: root.innerHTML, banner: false };
+  }
   for (const name of ["header", "footer"]) {
     const part = root.querySelector(`[data-letter-part="${name}"]`);
     if (!part) continue;
-    part.setAttribute("style", "margin:0;padding:0;border:0;");
+    mergeLetterPartStyle(part, name, { margin: "0", padding: "0", border: "0" });
     fitLetterBand(part);
   }
   const body = root.querySelector('[data-letter-part="body"]');
   if (body) {
     tightenLetterSpacing(body);
-    body.setAttribute("style", "margin:0;padding:0 72px;");
+    mergeLetterPartStyle(body, "body", { margin: "0", padding: "0 72px" });
   }
+  stampLetterPartFlexLayout(root);
   return { html: root.innerHTML, banner: true };
+}
+
+export function stampLetterPartFlexLayout(root) {
+  if (!root?.querySelector) return;
+  for (const name of ["header", "body", "footer"]) {
+    const part = root.querySelector(`[data-letter-part="${name}"]`);
+    if (part) mergeLetterPartStyle(part, name);
+  }
+}
+
+export function applyLetterSheetElementLayout(sheet, { banner = false } = {}) {
+  if (!sheet?.style) return;
+  sheet.classList?.add?.(LETTER_SHEET_CLASS);
+  const padding = banner ? "0" : "32px 40px";
+  sheet.style.display = "flex";
+  sheet.style.flexDirection = "column";
+  sheet.style.width = `${LETTER_A4_WIDTH_PX}px`;
+  sheet.style.minHeight = `${LETTER_A4_MIN_HEIGHT_PX}px`;
+  sheet.style.boxSizing = "border-box";
+  if (!banner) sheet.style.padding = padding;
+  stampLetterPartFlexLayout(sheet);
+}
+
+function mergeLetterPartStyle(element, partName, extra = {}) {
+  const base = parseInlineStyle(element.getAttribute("style") || "");
+  const layout = parseInlineStyle(LETTER_PART_LAYOUT[partName] || "");
+  const merged = { ...base, ...layout, ...extra };
+  element.setAttribute("style", stringifyInlineStyle(merged));
+}
+
+function parseInlineStyle(style) {
+  const values = {};
+  for (const chunk of String(style || "").split(";")) {
+    const index = chunk.indexOf(":");
+    if (index <= 0) continue;
+    const key = chunk.slice(0, index).trim().toLowerCase();
+    const value = chunk.slice(index + 1).trim();
+    if (key && value) values[key] = value;
+  }
+  return values;
+}
+
+function stringifyInlineStyle(values) {
+  return Object.entries(values)
+    .map(([key, value]) => `${key}:${value}`)
+    .join(";");
 }
 
 export function splitLetterHtml(html) {
@@ -177,7 +239,8 @@ export function splitLetterHtml(html) {
 export function letterDocumentHtml(html) {
   const laid = applyLetterPageLayout(html);
   const padding = laid.banner ? "0" : "48px 56px 56px";
-  return `<div style="width:794px;min-height:1123px;box-sizing:border-box;background:#ffffff;color:#2e1065;padding:${padding};font-family:Calibri,'Segoe UI',Arial,sans-serif;font-size:12pt;line-height:1.45;">${laid.html}</div>`;
+  const shared = `background:#ffffff;color:#2e1065;font-family:Calibri,'Segoe UI',Arial,sans-serif;font-size:12pt;line-height:1.45;`;
+  return `<div class="${LETTER_SHEET_CLASS}" style="${LETTER_SHEET_LAYOUT}padding:${padding};${shared}">${laid.html}</div>`;
 }
 
 export function letterPaperHtml({ company, issued, title, logo, bodyHtml }) {

@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { DEFAULT_WEEKLY_OFF_DAYS, normalizeWeeklyOffDays } from "@/features/attendance/weeklyOff";
 import { CURRENCIES, DATE_FORMATS, ORGANIZATION_DEFAULTS } from "@/features/organization/types";
 
 const IMAGE_PREFIX = /^data:image\/(jpeg|jpg|png|webp|gif);base64,/i;
@@ -19,6 +20,10 @@ const organizationSchema = new mongoose.Schema(
     currency: { type: String, default: ORGANIZATION_DEFAULTS.currency, enum: CURRENCY_VALUES },
     timeZone: { type: String, default: ORGANIZATION_DEFAULTS.timeZone, trim: true },
     dateFormat: { type: String, default: ORGANIZATION_DEFAULTS.dateFormat, enum: DATE_FORMAT_VALUES },
+    weeklyOffDays: {
+      type: [Number],
+      default: () => [...DEFAULT_WEEKLY_OFF_DAYS],
+    },
   },
   { timestamps: true },
 );
@@ -47,7 +52,13 @@ export function serializeOrganization(doc) {
     currency: record.currency || ORGANIZATION_DEFAULTS.currency,
     timeZone: record.timeZone || ORGANIZATION_DEFAULTS.timeZone,
     dateFormat: record.dateFormat || ORGANIZATION_DEFAULTS.dateFormat,
+    weeklyOffDays: normalizeWeeklyOffDays(record.weeklyOffDays),
   };
+}
+
+export async function loadWeeklyOffDays() {
+  const record = await Organization.findOne({ key: "default" }).select("weeklyOffDays").lean();
+  return normalizeWeeklyOffDays(record?.weeklyOffDays);
 }
 
 export function parseOrganizationInput(body) {

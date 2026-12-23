@@ -5,7 +5,9 @@ import { useEffect, useMemo, useState } from "react";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { useDeleteAttendanceMutation, useGetAttendanceQuery, useReviewAttendanceMutation, useSaveAttendanceMutation } from "@/features/attendance/attendanceApi";
 import DutyReview from "@/features/attendance/DutyReview";
+import { useGetAttendancePolicyQuery } from "@/features/attendance/attendancePolicyApi";
 import { calendarKind, displayAttendance } from "@/features/attendance/display";
+import { DEFAULT_WEEKLY_OFF_DAYS, normalizeWeeklyOffDays } from "@/features/attendance/weeklyOff";
 import { useGetEmployeesQuery } from "@/features/employees/employeesApi";
 import { useGetHolidaysQuery } from "@/features/holidays/holidaysApi";
 import { apiErrorMessage, formatDisplayDate, localDateKey } from "@/lib/format";
@@ -65,6 +67,11 @@ export default function AttendancePage() {
     error: attendanceError,
   } = useGetAttendanceQuery({ date });
   const { data: holidays = EMPTY_LIST } = useGetHolidaysQuery();
+  const { data: attendancePolicy } = useGetAttendancePolicyQuery();
+  const weeklyOffDays = useMemo(
+    () => normalizeWeeklyOffDays(attendancePolicy?.weeklyOffDays ?? DEFAULT_WEEKLY_OFF_DAYS),
+    [attendancePolicy?.weeklyOffDays],
+  );
   const employees = employeeData ?? EMPTY_LIST;
   const records = attendance?.records ?? EMPTY_LIST;
   const [saveAttendance, { isLoading: saving }] = useSaveAttendanceMutation();
@@ -78,7 +85,7 @@ export default function AttendancePage() {
   const [pendingDelete, setPendingDelete] = useState(null);
   const [deleteError, setDeleteError] = useState("");
 
-  const day = calendarKind(date, holidays);
+  const day = calendarKind(date, holidays, weeklyOffDays);
   const offDay = day.kind !== "work";
   const draftKey = JSON.stringify(
     employees.map((employee) => {
@@ -483,10 +490,10 @@ export default function AttendancePage() {
                                 : "border-theme-border bg-card text-foreground"
                           }`}
                         >
-                          <option value="">{displayAttendance("", date, holidays)?.label || "Not marked"}</option>
+                          <option value="">{displayAttendance("", date, holidays, weeklyOffDays)?.label || "Not marked"}</option>
                           {STATUSES.filter((status) => !(offDay && status === "absent")).map((status) => (
                             <option key={status} value={status}>
-                              {displayAttendance(status, date, holidays)?.label || STATUS_META[status].label}
+                              {displayAttendance(status, date, holidays, weeklyOffDays)?.label || STATUS_META[status].label}
                             </option>
                           ))}
                         </select>
@@ -503,7 +510,13 @@ export default function AttendancePage() {
                       </td>
                       <td className="px-4 py-3">
                         {saved ? (
-                          <DutyReview record={saved} holidays={holidays} onReview={reviewDuty} busy={reviewing} />
+                          <DutyReview
+                            record={saved}
+                            holidays={holidays}
+                            weeklyOffDays={weeklyOffDays}
+                            onReview={reviewDuty}
+                            busy={reviewing}
+                          />
                         ) : (
                           <span className="text-muted">—</span>
                         )}
@@ -620,8 +633,8 @@ export default function AttendancePage() {
               </div>
               <div>
                 <dt className="text-xs font-semibold tracking-wide text-muted uppercase">Status</dt>
-                <dd className={`mt-1 text-sm font-medium ${displayAttendance(viewing.status, viewing.date, holidays)?.tone || STATUS_META[viewing.status]?.text || "text-foreground"}`}>
-                  {displayAttendance(viewing.status, viewing.date, holidays)?.label || STATUS_META[viewing.status]?.label || "—"}
+                <dd className={`mt-1 text-sm font-medium ${displayAttendance(viewing.status, viewing.date, holidays, weeklyOffDays)?.tone || STATUS_META[viewing.status]?.text || "text-foreground"}`}>
+                  {displayAttendance(viewing.status, viewing.date, holidays, weeklyOffDays)?.label || STATUS_META[viewing.status]?.label || "—"}
                 </dd>
               </div>
               <div className="sm:col-span-2">
@@ -630,6 +643,7 @@ export default function AttendancePage() {
                   <DutyReview
                     record={viewing}
                     holidays={holidays}
+                    weeklyOffDays={weeklyOffDays}
                     onReview={async (id, dutyApproval) => {
                       const saved = await reviewDuty(id, dutyApproval);
                       if (saved) setViewing((current) => (current ? { ...current, dutyApproval } : current));

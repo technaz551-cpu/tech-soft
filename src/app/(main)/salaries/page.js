@@ -8,7 +8,8 @@ import { useGetEmployeesQuery } from "@/features/employees/employeesApi";
 import { useGetHolidaysQuery } from "@/features/holidays/holidaysApi";
 import { useGetOrganizationQuery } from "@/features/organization/organizationApi";
 import { SALARY_DAY_DIVISOR, calculateSalary, monthName, netSalary, previousPeriod } from "@/features/salaries/calculate";
-import { buildSalarySlipPdf, slipFileName, weeklyOffDays } from "@/features/salaries/salarySlip";
+import { DEFAULT_WEEKLY_OFF_DAYS, normalizeWeeklyOffDays } from "@/features/attendance/weeklyOff";
+import { buildSalarySlipPdf, slipFileName, weeklyOffDays as countWeeklyOffDays } from "@/features/salaries/salarySlip";
 import {
   useCreateSalaryMutation,
   useDeleteSalaryMutation,
@@ -100,6 +101,10 @@ export default function SalariesPage() {
   );
   const holidaysQuery = useGetHolidaysQuery();
   const organizationQuery = useGetOrganizationQuery();
+  const weeklyOffDays = useMemo(
+    () => normalizeWeeklyOffDays(organizationQuery.data?.weeklyOffDays ?? DEFAULT_WEEKLY_OFF_DAYS),
+    [organizationQuery.data?.weeklyOffDays],
+  );
   const holidays = holidaysQuery.data ?? EMPTY_LIST;
   const holidaysReady = !holidaysQuery.isLoading && !holidaysQuery.isFetching && !holidaysQuery.isError;
   const attendanceReady = !attendanceQuery.isLoading && !attendanceQuery.isFetching && !attendanceQuery.isError && holidaysReady;
@@ -152,6 +157,7 @@ export default function SalariesPage() {
           month,
           records: attendanceRecords,
           holidays,
+          weeklyOffDays,
         });
         const paid = saved?.status === "paid";
         const adjusted = saved?.adjusted === true;
@@ -197,7 +203,7 @@ export default function SalariesPage() {
           attendanceMonth: live ? calculated.attendanceMonth : saved?.attendanceMonth || calculated.attendanceMonth,
         };
       });
-  }, [employees, savedByEmployee, localSaved, year, month, attendanceRecords, attendanceReady, drafts, holidays]);
+  }, [employees, savedByEmployee, localSaved, year, month, attendanceRecords, attendanceReady, drafts, holidays, weeklyOffDays]);
 
   const paidTotal = rows.reduce((sum, row) => (row.status === "paid" ? sum + (Number(row.net) || 0) : sum), 0);
   const pendingTotal = rows.reduce((sum, row) => (row.status === "pending" ? sum + (Number(row.net) || 0) : sum), 0);
@@ -357,12 +363,13 @@ export default function SalariesPage() {
       row: {
         ...row,
         weeklyOff: attendanceReady
-          ? weeklyOffDays({
+          ? countWeeklyOffDays({
               attendanceMonth: row.attendanceMonth,
               joiningDate: row.employee.joiningDate,
               records: attendanceRecords,
               holidays,
               employeeId: row.employee.id,
+              weeklyOffDays,
             })
           : null,
       },
@@ -626,7 +633,8 @@ export default function SalariesPage() {
             <table className="w-full table-fixed text-left text-xs leading-snug">
               <thead className="text-[10px] tracking-wide text-muted uppercase">
                 <tr className="border-b border-theme-border">
-                  <th className="w-[13%] px-2 py-2 font-semibold">Employee</th>
+                  <th className="w-[4%] px-0.5 py-2 text-center font-semibold">S.No</th>
+                  <th className="w-[11%] px-2 py-2 font-semibold">Employee</th>
                   <th className="w-[4.5%] px-0.5 py-2 text-center font-semibold">Present</th>
                   <th className="w-[4.5%] px-0.5 py-2 text-center font-semibold">Absent</th>
                   <th className="w-[5.5%] px-0.5 py-2 text-center font-semibold leading-tight" title="Unmarked working days">
@@ -642,15 +650,18 @@ export default function SalariesPage() {
                   <th className="w-[8%] px-1 py-2 font-semibold">Deduction</th>
                   <th className="w-[8%] px-1 py-2 font-semibold leading-tight">Net Salary</th>
                   <th className="w-[7%] px-1 py-2 font-semibold">Status</th>
-                  <th className="w-[19%] px-1 py-2 font-semibold">Actions</th>
+                  <th className="w-[17%] px-1 py-2 font-semibold">Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {pageRows.map((row) => {
+                {pageRows.map((row, index) => {
                   const busy = Boolean(savingIds[row.employee.id]);
                   const locked = busy || row.amount == null || row.noSalary;
                   return (
                     <tr key={row.employee.id} className="border-b border-theme-border last:border-b-0">
+                      <td className="px-0.5 py-2 text-center text-muted tabular-nums">
+                        {startIndex + index + 1}
+                      </td>
                       <td className="px-2 py-2">
                         <p className="truncate font-medium text-foreground" title={row.employee.fullName}>
                           {row.employee.fullName}

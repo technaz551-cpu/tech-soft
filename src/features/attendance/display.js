@@ -1,14 +1,14 @@
-import { isWeeklyOffKey } from "@/features/attendance/sunday";
+import { DEFAULT_WEEKLY_OFF_DAYS, isWeeklyOffKey } from "@/features/attendance/weeklyOff";
 
-export function calendarKind(date, holidays) {
+export function calendarKind(date, holidays, weeklyOffDays = DEFAULT_WEEKLY_OFF_DAYS) {
   const holiday = (holidays || []).find((item) => item.date === date) || null;
   if (holiday) return { kind: "holiday", holiday };
-  if (isWeeklyOffKey(date)) return { kind: "weekly-off", holiday: null };
+  if (isWeeklyOffKey(date, weeklyOffDays)) return { kind: "weekly-off", holiday: null };
   return { kind: "work", holiday: null };
 }
 
-export function displayAttendance(status, date, holidays) {
-  const { kind } = calendarKind(date, holidays);
+export function displayAttendance(status, date, holidays, weeklyOffDays = DEFAULT_WEEKLY_OFF_DAYS) {
+  const { kind } = calendarKind(date, holidays, weeklyOffDays);
   const stored = status || "";
   if (kind === "holiday") {
     if (!stored || stored === "absent") {
@@ -52,13 +52,13 @@ export function dutyApprovalState(record) {
   return DUTY_APPROVAL[value] ? value : "pending";
 }
 
-export function countedStatus(status, date, holidays) {
-  const display = displayAttendance(status, date, holidays);
+export function countedStatus(status, date, holidays, weeklyOffDays = DEFAULT_WEEKLY_OFF_DAYS) {
+  const display = displayAttendance(status, date, holidays, weeklyOffDays);
   if (display) return display.counted;
   return status || "";
 }
 
-export function offDatesInMonth(monthKey, holidays, joiningDate, today) {
+export function offDatesInMonth(monthKey, holidays, joiningDate, today, weeklyOffDays = DEFAULT_WEEKLY_OFF_DAYS) {
   const [year, month] = String(monthKey || "").split("-").map(Number);
   if (!year || month < 1 || month > 12) return [];
   const last = new Date(year, month, 0).getDate();
@@ -72,7 +72,7 @@ export function offDatesInMonth(monthKey, holidays, joiningDate, today) {
   for (let day = startDay; day <= last; day += 1) {
     const date = `${monthKey}-${String(day).padStart(2, "0")}`;
     if (today && date > today) continue;
-    if (calendarKind(date, holidays).kind !== "work") dates.push(date);
+    if (calendarKind(date, holidays, weeklyOffDays).kind !== "work") dates.push(date);
   }
   return dates;
 }

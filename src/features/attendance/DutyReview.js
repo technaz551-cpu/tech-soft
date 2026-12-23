@@ -2,8 +2,8 @@
 
 import { DUTY_APPROVAL, displayAttendance, dutyApprovalState } from "@/features/attendance/display";
 
-export default function DutyReview({ record, holidays, onReview, busy, readOnly = false }) {
-  const display = displayAttendance(record?.status, record?.date, holidays);
+export default function DutyReview({ record, holidays, weeklyOffDays, onReview, busy, readOnly = false }) {
+  const display = displayAttendance(record?.status, record?.date, holidays, weeklyOffDays);
   if (!display?.duty || !record?.id || String(record.id).startsWith("off-")) {
     return <span className="text-muted">—</span>;
   }

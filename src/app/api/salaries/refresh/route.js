@@ -6,6 +6,7 @@ import { Employee } from "@/models/Employee";
 import { Holiday } from "@/models/Holiday";
 import { Salary, serializeSalary } from "@/models/Salary";
 import { FIRST_SALARY_NOTE, calculateSalary, netSalary, previousPeriod } from "@/features/salaries/calculate";
+import { loadWeeklyOffDays } from "@/models/Organization";
 
 const MONTHS = ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12"];
 
@@ -26,6 +27,7 @@ export async function POST(request) {
     }
 
     await connectDB();
+    const weeklyOffDays = await loadWeeklyOffDays();
     const [employees, attendance, salaries, holidays] = await Promise.all([
       Employee.find({ status: "active" }).select("fullName department designation joiningDate currentSalary updatedSalary"),
       Attendance.find({ date: { $gte: `${previous.key}-01`, $lte: `${previous.key}-31` } }),
@@ -52,6 +54,7 @@ export async function POST(request) {
         month,
         records,
         holidays,
+        weeklyOffDays,
       });
 
       async function writePending(existing) {

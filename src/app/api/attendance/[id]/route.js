@@ -4,7 +4,8 @@ import connectDB from "@/lib/db";
 import { errorResponse, requireAdmin } from "@/lib/apiAuth";
 import { Attendance, serializeAttendance } from "@/models/Attendance";
 import { Holiday } from "@/models/Holiday";
-import { isWeeklyOffKey } from "@/features/attendance/sunday";
+import { isWeeklyOffKey } from "@/features/attendance/weeklyOff";
+import { loadWeeklyOffDays } from "@/models/Organization";
 
 function invalidId() {
   return NextResponse.json(
@@ -56,7 +57,8 @@ export async function PATCH(request, { params }) {
         { status: 400 },
       );
     }
-    const weeklyOff = isWeeklyOffKey(record.date);
+    const weeklyOffDays = await loadWeeklyOffDays();
+    const weeklyOff = isWeeklyOffKey(record.date, weeklyOffDays);
     const holiday = weeklyOff ? null : await Holiday.findOne({ date: record.date }).select("_id").lean();
     if (!weeklyOff && !holiday) {
       return NextResponse.json(

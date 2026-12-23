@@ -1,11 +1,12 @@
 import { displayAttendance } from "@/features/attendance/display";
 import { monthName } from "@/features/salaries/calculate";
 
-const INK = [46, 16, 101];
-const PURPLE = [139, 92, 246];
-const LAVENDER = [245, 243, 255];
-const LINE = [221, 214, 254];
-const MUTED = [124, 111, 166];
+/** TECHNAZ letter template — white sheet, #DDEFCE headings, dark text, #66B124 accents */
+const TEXT = [31, 41, 31];
+const ACCENT = [102, 177, 36];
+const LIGHT_GREEN = [221, 239, 206];
+const LINE = [194, 214, 175];
+const MUTED = [92, 108, 82];
 const WHITE = [255, 255, 255];
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -25,9 +26,6 @@ export async function buildSalarySlipPdf({ row, breakdown, period, organization 
   const width = pageWidth - margin * 2;
   let y = 0;
 
-  doc.setFillColor(...PURPLE);
-  doc.rect(0, 0, pageWidth, 3.2, "F");
-
   y = 10;
   const logoBox = 16;
   const logo = await fittedLogo(organization?.logo, logoBox);
@@ -42,7 +40,7 @@ export async function buildSalarySlipPdf({ row, breakdown, period, organization 
   }
 
   const company = organization?.name?.trim() || "Technaz";
-  doc.setTextColor(...INK);
+  doc.setTextColor(...TEXT);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(16);
   const nameLines = doc.splitTextToSize(company, 108);
@@ -73,11 +71,11 @@ export async function buildSalarySlipPdf({ row, breakdown, period, organization 
 
   doc.setFont("helvetica", "bold");
   doc.setFontSize(13);
-  doc.setTextColor(...PURPLE);
+  doc.setTextColor(...ACCENT);
   doc.text("SALARY SLIP", pageWidth - margin, y + 5.5, { align: "right" });
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
-  doc.setTextColor(...INK);
+  doc.setTextColor(...TEXT);
   doc.text(period || "—", pageWidth - margin, y + 10.5, { align: "right" });
   doc.setTextColor(...MUTED);
   doc.text(`Attendance  ${attendanceLabel(row.attendanceMonth)}`, pageWidth - margin, y + 15, { align: "right" });
@@ -88,7 +86,7 @@ export async function buildSalarySlipPdf({ row, breakdown, period, organization 
   doc.line(margin, y, pageWidth - margin, y);
   y += 6;
 
-  y = sectionTitle(doc, "Employee details", margin, y);
+  y = sectionTitle(doc, "Employee details", margin, y, width);
   const employee = row.employee || {};
   const status = statusLabel(row.status);
   const details = [
@@ -100,7 +98,7 @@ export async function buildSalarySlipPdf({ row, breakdown, period, organization 
   y = detailGrid(doc, details, margin, y, width);
   y += 4;
 
-  y = sectionTitle(doc, "Attendance", margin, y);
+  y = sectionTitle(doc, "Attendance", margin, y, width);
   y = attendanceRow(doc, row, margin, y, width);
   y += 5;
 
@@ -108,13 +106,19 @@ export async function buildSalarySlipPdf({ row, breakdown, period, organization 
   y = moneyTables(doc, figures, money, margin, y, width);
   y += 4;
 
-  doc.setFillColor(...PURPLE);
-  doc.roundedRect(margin, y, width, 12, 1.5, 1.5, "F");
-  doc.setTextColor(...WHITE);
+  doc.setFillColor(...LIGHT_GREEN);
+  doc.setDrawColor(...LINE);
+  doc.setLineWidth(0.3);
+  doc.roundedRect(margin, y, width, 12, 1.5, 1.5, "FD");
+  doc.setDrawColor(...ACCENT);
+  doc.setLineWidth(0.6);
+  doc.line(margin, y + 1.2, margin + 14, y + 1.2);
+  doc.setTextColor(...TEXT);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(11);
   doc.text("Net salary", margin + 4, y + 7.4);
   doc.setFontSize(13);
+  doc.setTextColor(...ACCENT);
   doc.text(money(figures.net), pageWidth - margin - 4, y + 7.6, { align: "right" });
   y += 18;
 
@@ -195,13 +199,17 @@ function dutyLabel(days) {
   return `Duty pay (${count} ${count === 1 ? "day" : "days"})`;
 }
 
-function sectionTitle(doc, title, x, y) {
-  doc.setFillColor(...PURPLE);
-  doc.rect(x, y - 3.1, 1.4, 4.2, "F");
+function sectionTitle(doc, title, x, y, width) {
+  const bandTop = y - 4;
+  const bandHeight = 7;
+  doc.setFillColor(...LIGHT_GREEN);
+  doc.rect(x, bandTop, width, bandHeight, "F");
+  doc.setFillColor(...ACCENT);
+  doc.rect(x, bandTop, 1.2, bandHeight, "F");
   doc.setFont("helvetica", "bold");
   doc.setFontSize(11);
-  doc.setTextColor(...INK);
-  doc.text(title, x + 3.4, y);
+  doc.setTextColor(...TEXT);
+  doc.text(title, x + 4, y);
   return y + 5;
 }
 
@@ -209,7 +217,7 @@ function detailGrid(doc, rows, x, y, width) {
   const rowHeight = 8;
   const height = rows.length * rowHeight;
   doc.setDrawColor(...LINE);
-  doc.setFillColor(...LAVENDER);
+  doc.setFillColor(...WHITE);
   doc.roundedRect(x, y, width, height, 1.4, 1.4, "FD");
   rows.forEach((cells, index) => {
     const top = y + index * rowHeight;
@@ -230,12 +238,19 @@ function labelValue(doc, label, value, x, y, maxWidth) {
   doc.text(label, x, y);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(9);
-  doc.setTextColor(...INK);
+  doc.setTextColor(...TEXT);
   const text = doc.splitTextToSize(String(value || "—"), maxWidth - 28)[0];
   doc.text(text, x + maxWidth, y, { align: "right" });
 }
 
-export function weeklyOffDays({ attendanceMonth, joiningDate, records, holidays, employeeId }) {
+export function weeklyOffDays({
+  attendanceMonth,
+  joiningDate,
+  records,
+  holidays,
+  employeeId,
+  weeklyOffDays: configuredWeeklyOffDays,
+}) {
   const match = /^(\d{4})-(\d{2})$/.exec(String(attendanceMonth || ""));
   if (!match) return 0;
   const year = Number(match[1]);
@@ -258,7 +273,7 @@ export function weeklyOffDays({ attendanceMonth, joiningDate, records, holidays,
   const startDay = Number(countedFrom.slice(8, 10));
   for (let day = startDay; day <= last; day += 1) {
     const date = `${attendanceMonth}-${String(day).padStart(2, "0")}`;
-    const shown = displayAttendance(byDate.get(date) || "", date, holidays);
+    const shown = displayAttendance(byDate.get(date) || "", date, holidays, configuredWeeklyOffDays);
     if (shown?.label === "Weekly Off") count += 1;
   }
   return count;
@@ -278,7 +293,7 @@ function attendanceRow(doc, row, x, y, width) {
   const cell = (width - gap * (items.length - 1)) / items.length;
   items.forEach((item, index) => {
     const left = x + index * (cell + gap);
-    doc.setFillColor(...LAVENDER);
+    doc.setFillColor(...WHITE);
     doc.setDrawColor(...LINE);
     doc.roundedRect(left, y, cell, 14, 1.2, 1.2, "FD");
     doc.setFont("helvetica", "normal");
@@ -287,7 +302,7 @@ function attendanceRow(doc, row, x, y, width) {
     doc.text(item[0], left + cell / 2, y + 5, { align: "center" });
     doc.setFont("helvetica", "bold");
     doc.setFontSize(11);
-    doc.setTextColor(...INK);
+    doc.setTextColor(...TEXT);
     doc.text(item[1] == null ? "—" : String(item[1]), left + cell / 2, y + 10.5, { align: "center" });
   });
   return y + 14;
@@ -304,32 +319,34 @@ function moneyTables(doc, figures, money, x, y, width) {
 }
 
 function drawMoneyColumn(doc, title, items, total, money, x, y, width, rows) {
-  doc.setFillColor(...PURPLE);
+  doc.setFillColor(...LIGHT_GREEN);
   doc.rect(x, y, width, 8, "F");
-  doc.setTextColor(...WHITE);
+  doc.setFillColor(...ACCENT);
+  doc.rect(x, y, 1, 8, "F");
+  doc.setTextColor(...TEXT);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(9);
-  doc.text(title, x + 3, y + 5.3);
+  doc.text(title, x + 3.5, y + 5.3);
   doc.text("Amount", x + width - 3, y + 5.3, { align: "right" });
   for (let index = 0; index < rows; index += 1) {
     const top = y + 8 + index * 7;
-    doc.setFillColor(...(index % 2 === 0 ? WHITE : LAVENDER));
+    doc.setFillColor(...(index % 2 === 0 ? WHITE : LIGHT_GREEN));
     doc.rect(x, top, width, 7, "F");
     const item = items[index];
     if (!item) continue;
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8);
-    doc.setTextColor(...INK);
+    doc.setTextColor(...TEXT);
     const label = doc.splitTextToSize(item.label, width - 32)[0];
     doc.text(label, x + 3, top + 4.6);
     doc.text(money(item.amount), x + width - 3, top + 4.6, { align: "right" });
   }
   const totalTop = y + 8 + rows * 7;
-  doc.setFillColor(...LAVENDER);
+  doc.setFillColor(...LIGHT_GREEN);
   doc.rect(x, totalTop, width, 8, "F");
   doc.setFont("helvetica", "bold");
   doc.setFontSize(8.5);
-  doc.setTextColor(...INK);
+  doc.setTextColor(...TEXT);
   doc.text(`Total ${title.toLowerCase()}`, x + 3, totalTop + 5.2);
   doc.text(money(total), x + width - 3, totalTop + 5.2, { align: "right" });
   doc.setDrawColor(...LINE);
@@ -337,8 +354,8 @@ function drawMoneyColumn(doc, title, items, total, money, x, y, width, rows) {
 }
 
 function drawSignature(doc, label, x, y, width) {
-  doc.setDrawColor(...PURPLE);
-  doc.setLineWidth(0.3);
+  doc.setDrawColor(...ACCENT);
+  doc.setLineWidth(0.35);
   doc.line(x, y, x + width, y);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8);
