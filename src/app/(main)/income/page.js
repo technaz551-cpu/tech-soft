@@ -69,6 +69,39 @@ function incomeCurrency(record) {
   return normalizeIncomeCurrency(record?.currency);
 }
 
+function emptyCurrencyTotals() {
+  return Object.fromEntries(INCOME_CURRENCIES.map((code) => [code, 0]));
+}
+
+function sumByCurrency(records, include) {
+  const totals = emptyCurrencyTotals();
+  for (const record of records) {
+    if (!include(record)) continue;
+    totals[incomeCurrency(record)] += Number(record.amount) || 0;
+  }
+  return totals;
+}
+
+function plainAmount(amount) {
+  return new Intl.NumberFormat("en", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Number(amount) || 0);
+}
+
+function summaryAmount(amount, code) {
+  const figures = plainAmount(amount);
+  if (code === "AUD") return `AUD A$${figures}`;
+  if (code === "USD") return `USD $${figures}`;
+  return `PKR ${figures}`;
+}
+
+const CURRENCY_BREAKDOWN_TONE = {
+  PKR: "text-success",
+  AUD: "text-primary",
+  USD: "text-sky-700",
+};
+
 function categoryLabel(value) {
   return INCOME_CATEGORIES.find((item) => item.value === value)?.label || "—";
 }
@@ -131,6 +164,18 @@ export default function IncomePage() {
         0,
       ),
     [currencyMonthRecords],
+  );
+
+  const allCurrenciesView = !currency;
+  const periodLabel = `${monthLabel} ${year}`;
+
+  const receivedByCurrency = useMemo(
+    () => sumByCurrency(monthRecords, (record) => record.status !== "pending"),
+    [monthRecords],
+  );
+  const pendingByCurrency = useMemo(
+    () => sumByCurrency(monthRecords, (record) => record.status === "pending"),
+    [monthRecords],
   );
 
   const filtered = useMemo(() => {
@@ -253,7 +298,7 @@ export default function IncomePage() {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <h1 className="text-2xl font-semibold tracking-tight text-foreground">Income</h1>
-            <p className="mt-1 text-sm text-muted">Record money received from clients.</p>
+            <p className="mt-1 text-sm text-muted">{periodLabel}</p>
           </div>
           <button
             type="button"
@@ -268,24 +313,31 @@ export default function IncomePage() {
       <div className="grid gap-3 sm:grid-cols-3">
         <SummaryCard
           label="Total income"
-          period={`${monthLabel} ${year}`}
-          value={isLoading ? "—" : money(receivedTotal, summaryCurrency)}
-          tone="text-success"
-          note="Received amounts only"
+          loading={isLoading}
+          currencyTotals={!isLoading && allCurrenciesView ? receivedByCurrency : null}
+          singleAmount={
+            !isLoading && !allCurrenciesView
+              ? { code: summaryCurrency, amount: receivedTotal }
+              : null
+          }
         />
         <SummaryCard
           label="Received"
-          period={`${monthLabel} ${year}`}
-          value={isLoading ? "—" : money(receivedTotal, summaryCurrency)}
-          tone="text-success"
-          note="Marked received"
+          loading={isLoading}
+          currencyTotals={!isLoading && allCurrenciesView ? receivedByCurrency : null}
+          singleAmount={
+            !isLoading && !allCurrenciesView
+              ? { code: summaryCurrency, amount: receivedTotal }
+              : null
+          }
         />
         <SummaryCard
           label="Pending"
-          period={`${monthLabel} ${year}`}
-          value={isLoading ? "—" : money(pendingTotal, summaryCurrency)}
-          tone="text-amber-700"
-          note="Not counted in total income"
+          loading={isLoading}
+          currencyTotals={!isLoading && allCurrenciesView ? pendingByCurrency : null}
+          singleAmount={
+            !isLoading && !allCurrenciesView ? { code: summaryCurrency, amount: pendingTotal } : null
+          }
         />
       </div>
 
@@ -546,14 +598,42 @@ export default function IncomePage() {
   );
 }
 
-function SummaryCard({ label, period, value, tone, note }) {
+function SummaryCard({ label, loading = false, currencyTotals = null, singleAmount = null }) {
   return (
     <article className="rounded-xl border border-theme-border bg-card px-5 py-4 shadow-sm">
       <p className="text-xs font-semibold tracking-wide text-muted uppercase">{label}</p>
-      <p className="mt-1 text-sm text-muted">{period}</p>
-      <p className={`mt-1 text-3xl font-semibold ${tone}`}>{value}</p>
-      <p className="mt-1 text-xs text-muted">{note}</p>
+      {loading ? (
+        <p className="mt-1 text-sm text-muted">—</p>
+      ) : currencyTotals ? (
+        <CurrencyBreakdown totals={currencyTotals} />
+      ) : singleAmount ? (
+        <SingleCurrencyAmount code={singleAmount.code} amount={singleAmount.amount} />
+      ) : (
+        <p className="mt-1 text-sm text-muted">—</p>
+      )}
     </article>
+  );
+}
+
+function CurrencyBreakdown({ totals }) {
+  return (
+    <div className="mt-0.5 space-y-0.5 text-base leading-snug">
+      {INCOME_CURRENCIES.map((code) => (
+        <p key={code} className={`font-medium ${CURRENCY_BREAKDOWN_TONE[code]}`}>
+          {summaryAmount(totals[code], code)}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+function SingleCurrencyAmount({ code, amount }) {
+  return (
+    <p className="mt-0.5 truncate text-xl font-semibold tabular-nums leading-snug">
+      <span className={CURRENCY_BREAKDOWN_TONE[code] || "text-foreground"}>
+        {summaryAmount(amount, code)}
+      </span>
+    </p>
   );
 }
 

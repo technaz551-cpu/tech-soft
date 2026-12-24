@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { INCOME_CURRENCIES, INCOME_CURRENCY_DEFAULT, normalizeIncomeCurrency } from "@/features/income/currencies";
 import { computeOutShares, roundMoney } from "@/features/out/shares";
 
 const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
@@ -8,6 +9,7 @@ const outSchema = new mongoose.Schema(
     date: { type: String, required: true },
     earn: { type: Number, required: true, min: 0 },
     budget: { type: Number, required: true, min: 0 },
+    currency: { type: String, enum: INCOME_CURRENCIES, default: INCOME_CURRENCY_DEFAULT },
     directorIds: {
       type: [{ type: mongoose.Schema.Types.ObjectId, ref: "Director" }],
       default: [],
@@ -44,6 +46,7 @@ export function serializeOut(doc, directorsById = new Map()) {
     date: record.date || "",
     earn,
     budget,
+    currency: normalizeIncomeCurrency(record.currency),
     directorIds: ids,
     divide: shares.lines,
     totalPercentage: shares.totalPercentage,
@@ -112,6 +115,7 @@ export function parseOutInput(body) {
     date: parseDate(body?.date),
     earn: parseMoney(body?.earn, "Earn"),
     budget: parseMoney(body?.budget, "Budget"),
+    currency: normalizeIncomeCurrency(body?.currency),
     directorIds: parseDirectorIds(body?.directorIds),
   };
 }

@@ -29,7 +29,9 @@ export async function POST(request) {
     await connectDB();
     const weeklyOffDays = await loadWeeklyOffDays();
     const [employees, attendance, salaries, holidays] = await Promise.all([
-      Employee.find({ status: "active" }).select("fullName department designation joiningDate currentSalary updatedSalary"),
+      Employee.find({ status: "active" }).select(
+        "fullName department designation joiningDate currentSalary updatedSalary incrementDate",
+      ),
       Attendance.find({ date: { $gte: `${previous.key}-01`, $lte: `${previous.key}-31` } }),
       Salary.find({ year, month }),
       Holiday.find().select("date type").lean(),
@@ -49,6 +51,7 @@ export async function POST(request) {
           joiningDate: employee.joiningDate || "",
           currentSalary: employee.currentSalary,
           updatedSalary: employee.updatedSalary,
+          incrementDate: employee.incrementDate || "",
         },
         year,
         month,

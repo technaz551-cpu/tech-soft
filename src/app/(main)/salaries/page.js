@@ -7,7 +7,14 @@ import { useGetAttendanceQuery } from "@/features/attendance/attendanceApi";
 import { useGetEmployeesQuery } from "@/features/employees/employeesApi";
 import { useGetHolidaysQuery } from "@/features/holidays/holidaysApi";
 import { useGetOrganizationQuery } from "@/features/organization/organizationApi";
-import { SALARY_DAY_DIVISOR, calculateSalary, monthName, netSalary, previousPeriod } from "@/features/salaries/calculate";
+import {
+  SALARY_DAY_DIVISOR,
+  calculateSalary,
+  monthName,
+  monthlySalary,
+  netSalary,
+  previousPeriod,
+} from "@/features/salaries/calculate";
 import { DEFAULT_WEEKLY_OFF_DAYS, normalizeWeeklyOffDays } from "@/features/attendance/weeklyOff";
 import { buildSalarySlipPdf, slipFileName, weeklyOffDays as countWeeklyOffDays } from "@/features/salaries/salarySlip";
 import {
@@ -907,7 +914,12 @@ function newerSalary(server, local) {
 }
 
 function salaryBreakdown(row) {
-  const candidates = [row.calculated?.baseSalary, row.employee.updatedSalary, row.employee.currentSalary];
+  const attendanceMonth = row.attendanceMonth || row.calculated?.attendanceMonth || "";
+  const fromPeriod =
+    attendanceMonth && row.employee
+      ? monthlySalary(row.employee, attendanceMonth)
+      : 0;
+  const candidates = [row.calculated?.baseSalary, fromPeriod, row.employee.currentSalary];
   const base = Number(candidates.find((value) => Number(value) > 0)) || 0;
   const daily = base / SALARY_DAY_DIVISOR;
   const absentDays = Number(row.absent) || 0;

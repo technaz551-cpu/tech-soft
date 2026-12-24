@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { EXPENSE_CATEGORIES, PAYMENT_METHODS } from "@/features/expenses/options";
+import { previousMonthRemaining, previousPeriod } from "@/features/budget/carry";
+import { useGetBudgetsQuery } from "@/features/budget/budgetApi";
 import {
   useCreateExpenseMutation,
   useDeleteExpenseMutation,
@@ -60,9 +62,15 @@ function paymentLabel(value) {
   return PAYMENT_METHODS.find((item) => item.value === value)?.label || "—";
 }
 
+function monthName(value) {
+  return MONTHS.find((item) => item.value === value)?.label || "—";
+}
+
 export default function ExpensesPage() {
   const { data, isLoading, isError, error } = useGetExpensesQuery();
   const records = data ?? EMPTY_LIST;
+  const { data: budgetData, isLoading: loadingBudgets } = useGetBudgetsQuery();
+  const budgets = budgetData ?? EMPTY_LIST;
   const [createExpense, { isLoading: creating }] = useCreateExpenseMutation();
   const [updateExpense, { isLoading: updating }] = useUpdateExpenseMutation();
   const [deleteExpense, { isLoading: deleting }] = useDeleteExpenseMutation();
@@ -94,6 +102,27 @@ export default function ExpensesPage() {
     () => monthRecords.reduce((sum, record) => sum + (Number(record.amount) || 0), 0),
     [monthRecords],
   );
+
+  const budgetMonthRecords = useMemo(
+    () => budgets.filter((record) => record.month === month && record.year === year),
+    [budgets, month, year],
+  );
+  const monthBudget = useMemo(
+    () => budgetMonthRecords.reduce((sum, record) => sum + (Number(record.amount) || 0), 0),
+    [budgetMonthRecords],
+  );
+  const previous = previousPeriod(year, month);
+  const carryForward = useMemo(
+    () => previousMonthRemaining(budgets, year, month),
+    [budgets, year, month],
+  );
+  const totalBudget = monthBudget + carryForward;
+  const totalSpent = useMemo(
+    () => budgetMonthRecords.reduce((sum, record) => sum + (Number(record.spent) || 0), 0),
+    [budgetMonthRecords],
+  );
+  const remainingBudget = totalBudget - totalSpent;
+  const periodLabel = `${monthLabel} ${year}`;
 
   const filtered = useMemo(() => {
     const term = query.trim().toLowerCase();
@@ -210,13 +239,37 @@ export default function ExpensesPage() {
         </div>
       </header>
 
-      <article className="rounded-xl border border-theme-border bg-card px-5 py-4 shadow-sm">
-        <p className="text-xs font-semibold tracking-wide text-muted uppercase">Total expenses</p>
-        <p className="mt-1 text-sm text-muted">
-          {monthLabel} {year}
-        </p>
-        <p className="mt-1 text-3xl font-semibold text-absent">{isLoading ? "—" : money(total)}</p>
-      </article>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <SummaryCard
+          label="Total expenses"
+          period={periodLabel}
+          value={isLoading ? "—" : money(total)}
+          tone="text-absent"
+        />
+        <SummaryCard
+          label="Total budget"
+          period={periodLabel}
+          value={loadingBudgets ? "—" : money(totalBudget)}
+          tone="text-primary"
+          note={
+            !loadingBudgets && carryForward !== 0 && previous
+              ? `Includes ${money(carryForward)} carried from ${monthName(previous.month)} ${previous.year}`
+              : ""
+          }
+        />
+        <SummaryCard
+          label="Total spent"
+          period={periodLabel}
+          value={loadingBudgets ? "—" : money(totalSpent)}
+          tone="text-absent"
+        />
+        <SummaryCard
+          label="Remaining budget"
+          period={periodLabel}
+          value={loadingBudgets ? "—" : money(remainingBudget)}
+          tone={remainingBudget < 0 ? "text-absent" : "text-success"}
+        />
+      </div>
 
       <section className="overflow-hidden rounded-xl border border-theme-border bg-card shadow-sm">
         <div className="flex flex-col gap-3 border-b border-theme-border px-4 py-3.5 lg:flex-row lg:items-center lg:justify-between">
@@ -420,6 +473,17 @@ export default function ExpensesPage() {
         />
       ) : null}
     </div>
+  );
+}
+
+function SummaryCard({ label, period, value, tone, note = "" }) {
+  return (
+    <article className="rounded-xl border border-theme-border bg-card px-5 py-4 shadow-sm">
+      <p className="text-xs font-semibold tracking-wide text-muted uppercase">{label}</p>
+      <p className="mt-1 text-sm text-muted">{period}</p>
+      <p className={`mt-1 text-3xl font-semibold ${tone}`}>{value}</p>
+      {note ? <p className="mt-1 text-xs text-muted">{note}</p> : null}
+    </article>
   );
 }
 

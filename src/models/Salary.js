@@ -70,7 +70,7 @@ export function serializeSalary(doc) {
     beforeJoining: wholeCount(salary.beforeJoining),
     leave: wholeCount(salary.leave),
     halfDay: wholeCount(salary.halfDay),
-    dutyDays: wholeCount(salary.dutyDays),
+    dutyDays: dutyDaysValue(salary.dutyDays),
     dutyPay: Number(salary.dutyPay) || 0,
     attendanceMonth: salary.attendanceMonth || "",
     status: salary.status === "paid" ? "paid" : "pending",
@@ -102,7 +102,7 @@ export function parseSalaryInput(body) {
   const beforeJoining = parseCount(body?.beforeJoining, "Before joining");
   const leave = parseCount(body?.leave, "Leave");
   const halfDay = parseCount(body?.halfDay, "Half day");
-  const dutyDays = parseCount(body?.dutyDays, "Duty days");
+  const dutyDays = parseDutyDays(body?.dutyDays, "Duty days");
   const dutyPay = parseOptionalMoney(body?.dutyPay, "Duty pay");
 
   if (!mongoose.Types.ObjectId.isValid(employeeId)) {
@@ -171,6 +171,21 @@ function netSalary(amount, extra, deduction) {
 function wholeCount(value) {
   const count = Number(value);
   return Number.isInteger(count) && count > 0 ? count : 0;
+}
+
+function dutyDaysValue(value) {
+  const count = Number(value);
+  if (!Number.isFinite(count) || count <= 0) return 0;
+  return Math.round(count * 2) / 2;
+}
+
+function parseDutyDays(value, label) {
+  if (value === "" || value == null) return 0;
+  const count = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(count) || count < 0 || Math.round(count * 2) !== count * 2) {
+    throw Object.assign(new Error(`${label} must be in half-day steps`), { status: 400 });
+  }
+  return count;
 }
 
 function parseOptionalMoney(value, label) {

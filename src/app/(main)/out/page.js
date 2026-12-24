@@ -10,6 +10,7 @@ import {
   useGetOutRecordsQuery,
   useUpdateOutRecordMutation,
 } from "@/features/out/outApi";
+import { INCOME_CURRENCIES, INCOME_CURRENCY_DEFAULT, normalizeIncomeCurrency } from "@/features/income/currencies";
 import { computeOutShares } from "@/features/out/shares";
 import { apiErrorMessage, formatDisplayDate, localDateKey } from "@/lib/format";
 
@@ -32,16 +33,54 @@ const emptyFormValues = (today) => ({
   date: today,
   earn: "",
   budget: "",
+  currency: INCOME_CURRENCY_DEFAULT,
   directorIds: [],
 });
 
-function money(amount) {
-  return new Intl.NumberFormat("en-PK", {
-    style: "currency",
-    currency: "PKR",
+function outCurrency(record) {
+  return normalizeIncomeCurrency(record?.currency);
+}
+
+function money(amount, currency = "PKR") {
+  const value = Number(amount) || 0;
+  try {
+    return new Intl.NumberFormat("en", {
+      style: "currency",
+      currency,
+      minimumFractionDigits: 2,
+    }).format(value);
+  } catch {
+    return new Intl.NumberFormat("en-PK", {
+      style: "currency",
+      currency: "PKR",
+      minimumFractionDigits: 2,
+    }).format(value);
+  }
+}
+
+function emptyCurrencyTotals() {
+  return Object.fromEntries(INCOME_CURRENCIES.map((code) => [code, 0]));
+}
+
+function plainAmount(amount) {
+  return new Intl.NumberFormat("en", {
     minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
   }).format(Number(amount) || 0);
 }
+
+function summaryAmount(amount, code) {
+  const figures = plainAmount(amount);
+  if (code === "AUD") return `AUD A$${figures}`;
+  if (code === "USD") return `USD $${figures}`;
+  return `PKR ${figures}`;
+}
+
+const CURRENCY_BREAKDOWN_TONE = {
+  PKR: "text-success",
+  AUD: "text-primary",
+  USD: "text-sky-700",
+};
 
 function round2(value) {
   return Math.round((Number(value) || 0) * 100) / 100;
@@ -56,9 +95,9 @@ function extraNet(source) {
   return round2((Number(source.extraEarn) || 0) - (Number(source.extraBudget) || 0));
 }
 
-function divideLabel(divide) {
+function divideLabel(divide, currency = "PKR") {
   if (!divide?.length) return "—";
-  return divide.map((item) => `${item.fullName} ${money(netShare(item))}`).join(", ");
+  return divide.map((item) => `${item.fullName} ${money(netShare(item), currency)}`).join(", ");
 }
 
 export default function OutPage() {
@@ -74,6 +113,7 @@ export default function OutPage() {
   const [dialog, setDialog] = useState(null);
   const [formError, setFormError] = useState("");
   const [query, setQuery] = useState("");
+  const [currency, setCurrency] = useState("");
   const [pageSize, setPageSize] = useState(5);
   const [page, setPage] = useState(1);
   const [pendingDelete, setPendingDelete] = useState(null);
@@ -82,13 +122,21 @@ export default function OutPage() {
 
   const saving = creating || updating;
 
+  const allCurrenciesView = !currency;
+  const summaryCurrency = currency || INCOME_CURRENCY_DEFAULT;
+
+  const currencyRecords = useMemo(
+    () => (currency ? records.filter((record) => outCurrency(record) === currency) : records),
+    [records, currency],
+  );
+
   const totalEarn = useMemo(
-    () => records.reduce((sum, record) => sum + (Number(record.earn) || 0), 0),
-    [records],
+    () => currencyRecords.reduce((sum, record) => sum + (Number(record.earn) || 0), 0),
+    [currencyRecords],
   );
   const totalBudget = useMemo(
-    () => records.reduce((sum, record) => sum + (Number(record.budget) || 0), 0),
-    [records],
+    () => currencyRecords.reduce((sum, record) => sum + (Number(record.budget) || 0), 0),
+    [currencyRecords],
   );
 
   // Total divided, Extra and each director's total, all as net amounts (earn share - budget share).
@@ -96,7 +144,7 @@ export default function OutPage() {
     const byDirector = new Map();
     let divided = 0;
     let extra = 0;
-    records.forEach((record) => {
+    currencyRecords.forEach((record) => {
       (record.divide || []).forEach((line) => {
         const net = netShare(line);
         divided += net;
@@ -111,18 +159,43 @@ export default function OutPage() {
       extra: round2(extra),
       directors: [...byDirector.values()].map((item) => ({ ...item, total: round2(item.total) })),
     };
-  }, [records]);
+  }, [currencyRecords]);
+
+  const summaryByCurrency = useMemo(() => {
+    const earn = emptyCurrencyTotals();
+    const budget = emptyCurrencyTotals();
+    const divided = emptyCurrencyTotals();
+    const extra = emptyCurrencyTotals();
+    currencyRecords.forEach((record) => {
+      const code = outCurrency(record);
+      earn[code] = round2(earn[code] + (Number(record.earn) || 0));
+      budget[code] = round2(budget[code] + (Number(record.budget) || 0));
+      (record.divide || []).forEach((line) => {
+        divided[code] = round2(divided[code] + netShare(line));
+      });
+      extra[code] = round2(extra[code] + extraNet(record));
+    });
+    return { earn, budget, divided, extra };
+  }, [currencyRecords]);
 
   const filtered = useMemo(() => {
     const term = query.trim().toLowerCase();
     return records.filter((record) => {
+      const matchesCurrency = !currency || outCurrency(record) === currency;
+      if (!matchesCurrency) return false;
       if (!term) return true;
-      return [record.date, divideLabel(record.divide), String(record.earn), String(record.budget)]
+      return [
+        record.date,
+        divideLabel(record.divide, outCurrency(record)),
+        outCurrency(record),
+        String(record.earn),
+        String(record.budget),
+      ]
         .join(" ")
         .toLowerCase()
         .includes(term);
     });
-  }, [records, query]);
+  }, [records, query, currency]);
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
 
@@ -156,6 +229,7 @@ export default function OutPage() {
         date: record.date,
         earn: String(record.earn),
         budget: String(record.budget),
+        currency: outCurrency(record),
         directorIds: [...(record.directorIds || [])],
       },
     });
@@ -167,6 +241,7 @@ export default function OutPage() {
       date: values.date,
       earn: values.earn,
       budget: values.budget,
+      currency: values.currency,
       directorIds: values.directorIds,
     };
     try {
@@ -222,34 +297,47 @@ export default function OutPage() {
         </div>
       </header>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <SummaryCard
           label="Total earn"
-          value={isLoading ? "—" : money(totalEarn)}
+          loading={isLoading}
+          value={money(totalEarn, summaryCurrency)}
+          currencyTotals={!isLoading && allCurrenciesView ? summaryByCurrency.earn : null}
+          allCurrenciesLayout={allCurrenciesView}
           note="Sum of earn on all out records"
         />
         <SummaryCard
           label="Total budget"
-          value={isLoading ? "—" : money(totalBudget)}
+          loading={isLoading}
+          value={money(totalBudget, summaryCurrency)}
+          currencyTotals={!isLoading && allCurrenciesView ? summaryByCurrency.budget : null}
+          allCurrenciesLayout={allCurrenciesView}
           note="Sum of budget on all out records"
+          tone="text-absent"
         />
         <SummaryCard
           label="Total divided"
-          value={isLoading ? "—" : money(totals.divided)}
+          loading={isLoading}
+          value={money(totals.divided, summaryCurrency)}
+          currencyTotals={!isLoading && allCurrenciesView ? summaryByCurrency.divided : null}
+          allCurrenciesLayout={allCurrenciesView}
           note="Given to directors (earn share - budget share)"
           tone="text-success"
         />
         <SummaryCard
           label="Extra"
-          value={isLoading ? "—" : money(totals.extra)}
+          loading={isLoading}
+          value={money(totals.extra, summaryCurrency)}
+          currencyTotals={!isLoading && allCurrenciesView ? summaryByCurrency.extra : null}
+          allCurrenciesLayout={allCurrenciesView}
           note="Not given to any director"
           tone="text-primary"
         />
       </div>
 
       <section className="overflow-hidden rounded-xl border border-theme-border bg-card shadow-sm">
-        <div className="flex flex-col gap-3 border-b border-theme-border px-4 py-3.5 lg:flex-row lg:items-center lg:justify-between">
-          <label className="flex items-center gap-2 text-sm text-muted">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-2 border-b border-theme-border px-4 py-3.5 lg:flex-nowrap">
+          <label className="flex shrink-0 items-center gap-2 text-sm text-muted">
             Show
             <select
               value={pageSize}
@@ -268,13 +356,28 @@ export default function OutPage() {
             </select>
             entries
           </label>
-          <input
-            value={query}
-            onChange={updateFilter(setQuery)}
-            placeholder="Search..."
-            aria-label="Search out records"
-            className={`${controlClassName} w-full sm:w-52`}
-          />
+          <div className="ml-auto flex w-full shrink-0 items-center gap-2 sm:w-auto">
+            <select
+              value={currency}
+              onChange={updateFilter(setCurrency)}
+              className={`${controlClassName} w-[8.5rem] shrink-0`}
+              aria-label="Currency"
+            >
+              <option value="">All currencies</option>
+              {INCOME_CURRENCIES.map((code) => (
+                <option key={code} value={code}>
+                  {code}
+                </option>
+              ))}
+            </select>
+            <input
+              value={query}
+              onChange={updateFilter(setQuery)}
+              placeholder="Search..."
+              aria-label="Search out records"
+              className={`${controlClassName} w-full min-w-0 sm:w-44`}
+            />
+          </div>
         </div>
 
         {isLoading ? <p className="p-6 text-sm text-muted">Loading records…</p> : null}
@@ -287,7 +390,7 @@ export default function OutPage() {
           <p className="p-6 text-sm text-muted">No out records yet. Add the first out record.</p>
         ) : null}
         {!isLoading && !isError && records.length > 0 && filtered.length === 0 ? (
-          <p className="p-6 text-sm text-muted">No records match this search.</p>
+          <p className="p-6 text-sm text-muted">No records match these filters.</p>
         ) : null}
 
         {pageRows.length > 0 ? (
@@ -311,10 +414,10 @@ export default function OutPage() {
                     </td>
                     <td className={tableCellClassName}>{formatDisplayDate(record.date)}</td>
                     <td className={`${tableCellClassName} font-medium tabular-nums`}>
-                      {money(record.earn)}
+                      {money(record.earn, outCurrency(record))}
                     </td>
                     <td className={`${tableCellClassName} font-medium tabular-nums`}>
-                      {money(record.budget)}
+                      {money(record.budget, outCurrency(record))}
                     </td>
                     <td className="px-3 py-2.5 align-middle text-sm leading-normal">
                       {record.divide?.length ? (
@@ -323,7 +426,7 @@ export default function OutPage() {
                             <li key={line.id} className="flex items-baseline gap-2">
                               <span className="truncate text-foreground">{line.fullName}</span>
                               <span className="font-medium whitespace-nowrap text-foreground tabular-nums">
-                                {money(netShare(line))}
+                                {money(netShare(line), outCurrency(record))}
                               </span>
                             </li>
                           ))}
@@ -442,6 +545,7 @@ function OutView({ record, onClose }) {
   }, [onClose]);
 
   const lines = record.divide || [];
+  const currency = outCurrency(record);
   const remaining = round2((Number(record.earn) || 0) - (Number(record.budget) || 0));
   const divided = round2(lines.reduce((sum, line) => sum + netShare(line), 0));
   const extra = extraNet(record);
@@ -466,10 +570,10 @@ function OutView({ record, onClose }) {
         <p className="mt-0.5 text-sm text-muted">{formatDisplayDate(record.date)}</p>
 
         <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <ViewStat label="Earn" value={money(record.earn)} />
-          <ViewStat label="Budget" value={money(record.budget)} />
-          <ViewStat label="Remaining (Earn - Budget)" value={money(remaining)} />
-          <ViewStat label="Given to directors" value={money(divided)} tone="text-success" />
+          <ViewStat label="Earn" value={money(record.earn, currency)} />
+          <ViewStat label="Budget" value={money(record.budget, currency)} />
+          <ViewStat label="Remaining (Earn - Budget)" value={money(remaining, currency)} />
+          <ViewStat label="Given to directors" value={money(divided, currency)} tone="text-success" />
         </div>
 
         <section className="mt-4">
@@ -493,13 +597,13 @@ function OutView({ record, onClose }) {
                       {line.percentage}%
                     </td>
                     <td className="px-3 py-2 text-right tabular-nums text-foreground">
-                      {money(line.earnShare)}
+                      {money(line.earnShare, currency)}
                     </td>
                     <td className="px-3 py-2 text-right tabular-nums text-foreground">
-                      {money(line.budgetShare)}
+                      {money(line.budgetShare, currency)}
                     </td>
                     <td className="px-3 py-2 text-right font-semibold tabular-nums text-foreground">
-                      {money(netShare(line))}
+                      {money(netShare(line), currency)}
                     </td>
                   </tr>
                 ))}
@@ -509,13 +613,13 @@ function OutView({ record, onClose }) {
                     {record.extraPercentage ?? 0}%
                   </td>
                   <td className="px-3 py-2 text-right font-medium tabular-nums text-primary">
-                    {money(record.extraEarn)}
+                    {money(record.extraEarn, currency)}
                   </td>
                   <td className="px-3 py-2 text-right font-medium tabular-nums text-primary">
-                    {money(record.extraBudget)}
+                    {money(record.extraBudget, currency)}
                   </td>
                   <td className="px-3 py-2 text-right font-semibold tabular-nums text-primary">
-                    {money(extra)}
+                    {money(extra, currency)}
                   </td>
                 </tr>
               </tbody>
@@ -564,6 +668,7 @@ function OutDialog({
   const [date, setDate] = useState(initialValues.date);
   const [earn, setEarn] = useState(initialValues.earn);
   const [budget, setBudget] = useState(initialValues.budget);
+  const [currency, setCurrency] = useState(initialValues.currency || INCOME_CURRENCY_DEFAULT);
   const [directorIds, setDirectorIds] = useState(initialValues.directorIds || []);
 
   const selectedSet = useMemo(() => new Set(directorIds), [directorIds]);
@@ -601,7 +706,7 @@ function OutDialog({
     event.preventDefault();
     if (percentageBlocked) return;
     if (directorIds.length === 0) return;
-    onSubmit({ date, earn, budget, directorIds });
+    onSubmit({ date, earn, budget, currency, directorIds });
   }
 
   return (
@@ -659,6 +764,20 @@ function OutDialog({
               onChange={(event) => setBudget(event.target.value)}
               className={fieldClassName}
             />
+          </Field>
+          <Field label="Currency" required className="sm:col-span-2">
+            <select
+              required
+              value={currency}
+              onChange={(event) => setCurrency(event.target.value)}
+              className={fieldClassName}
+            >
+              {INCOME_CURRENCIES.map((code) => (
+                <option key={code} value={code}>
+                  {code}
+                </option>
+              ))}
+            </select>
           </Field>
         </div>
 
@@ -754,13 +873,13 @@ function OutDialog({
                         {line.percentage}%
                       </td>
                       <td className="px-3 py-2 text-right tabular-nums text-foreground">
-                        {money(line.earnShare)}
+                        {money(line.earnShare, currency)}
                       </td>
                       <td className="px-3 py-2 text-right tabular-nums text-foreground">
-                        {money(line.budgetShare)}
+                        {money(line.budgetShare, currency)}
                       </td>
                       <td className="px-3 py-2 text-right font-semibold tabular-nums text-foreground">
-                        {money(netShare(line))}
+                        {money(netShare(line), currency)}
                       </td>
                     </tr>
                   ))}
@@ -770,13 +889,13 @@ function OutDialog({
                       {shares.extraPercentage}%
                     </td>
                     <td className="px-3 py-2 text-right font-semibold tabular-nums text-primary">
-                      {money(shares.extraEarn)}
+                      {money(shares.extraEarn, currency)}
                     </td>
                     <td className="px-3 py-2 text-right font-semibold tabular-nums text-primary">
-                      {money(shares.extraBudget)}
+                      {money(shares.extraBudget, currency)}
                     </td>
                     <td className="px-3 py-2 text-right font-semibold tabular-nums text-primary">
-                      {money(extraNet(shares))}
+                      {money(extraNet(shares), currency)}
                     </td>
                   </tr>
                 </tbody>
@@ -825,13 +944,70 @@ function OutDialog({
   );
 }
 
-function SummaryCard({ label, value, note, tone = "text-foreground" }) {
+function SummaryCard({
+  label,
+  value,
+  note,
+  tone = "text-foreground",
+  loading = false,
+  currencyTotals = null,
+  allCurrenciesLayout = false,
+}) {
   return (
-    <article className="rounded-xl border border-theme-border bg-card px-5 py-4 shadow-sm">
-      <p className="truncate text-xs font-semibold tracking-wide text-muted uppercase">{label}</p>
-      <p className={`mt-1 text-2xl font-semibold ${tone}`}>{value}</p>
-      <p className="mt-1 text-xs text-muted">{note}</p>
+    <article
+      className={
+        allCurrenciesLayout
+          ? "flex min-h-[4.5rem] min-w-0 flex-col justify-center rounded-xl border border-theme-border bg-card px-3 py-2 shadow-sm"
+          : "min-w-0 rounded-xl border border-theme-border bg-card px-3 py-3 shadow-sm"
+      }
+    >
+      <p
+        className={
+          allCurrenciesLayout
+            ? "truncate text-xs font-semibold tracking-wide text-muted uppercase"
+            : "truncate text-[10px] font-semibold tracking-wide text-muted uppercase"
+        }
+      >
+        {label}
+      </p>
+      {loading ? (
+        <p className="mt-0.5 text-xs text-muted">—</p>
+      ) : currencyTotals ? (
+        <CurrencyBreakdown totals={currencyTotals} compact />
+      ) : (
+        <p className={`mt-0.5 truncate text-xl font-semibold tabular-nums ${tone}`}>{value}</p>
+      )}
+      {allCurrenciesLayout ? null : (
+        <p className="mt-0.5 text-[10px] leading-snug text-muted line-clamp-2">{note}</p>
+      )}
     </article>
+  );
+}
+
+function CurrencyBreakdown({ totals, compact = false }) {
+  if (compact) {
+    return (
+      <div className="mt-0.5 space-y-0.5 text-base leading-snug">
+        {INCOME_CURRENCIES.map((code) => (
+          <p key={code} className={`font-medium ${CURRENCY_BREAKDOWN_TONE[code]}`}>
+            {summaryAmount(totals[code], code)}
+          </p>
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <p className="mt-0.5 text-sm leading-snug">
+      {INCOME_CURRENCIES.map((code, index) => (
+        <span key={code}>
+          {index > 0 ? <span className="text-muted"> · </span> : null}
+          <span className={`font-medium ${CURRENCY_BREAKDOWN_TONE[code]}`}>
+            {summaryAmount(totals[code], code)}
+          </span>
+        </span>
+      ))}
+    </p>
   );
 }
 

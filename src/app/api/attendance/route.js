@@ -87,13 +87,24 @@ export async function PUT(request) {
       );
     }
 
+    const parsedEntries = entries.map((entry) => parseAttendanceEntry(entry));
+
+    await connectDB();
+    const weeklyOffDays = await loadWeeklyOffDays();
+    const weeklyOff = isWeeklyOffKey(date, weeklyOffDays);
+    const holiday = await Holiday.findOne({ date }).select("_id").lean();
+    const offDay = weeklyOff || Boolean(holiday);
+
     const operations = [];
     const presentIds = [];
-    for (const entry of entries) {
-      const { employeeId, status, note } = parseAttendanceEntry(entry);
+    const holidayHalfDutyIds = [];
+    for (const { employeeId, status, note } of parsedEntries) {
       const update = { $set: { employee: employeeId, date, status, note } };
-      if (status !== "present") update.$unset = { dutyApproval: "" };
-      else presentIds.push(employeeId);
+      const keepsDutyApproval =
+        (status === "present" && offDay) || (status === "half-day" && Boolean(holiday));
+      if (!keepsDutyApproval) update.$unset = { dutyApproval: "" };
+      if (status === "present" && offDay) presentIds.push(employeeId);
+      if (status === "half-day" && holiday) holidayHalfDutyIds.push(employeeId);
       operations.push({
         updateOne: {
           filter: { employee: employeeId, date },
@@ -102,12 +113,6 @@ export async function PUT(request) {
         },
       });
     }
-
-    await connectDB();
-    const weeklyOffDays = await loadWeeklyOffDays();
-    const weeklyOff = isWeeklyOffKey(date, weeklyOffDays);
-    const holiday = weeklyOff ? null : await Holiday.findOne({ date }).select("_id").lean();
-    const offDay = weeklyOff || Boolean(holiday);
     if (offDay && entries.some((entry) => String(entry?.status || "") === "absent")) {
       return NextResponse.json(
         { ok: false, error: "This day is a weekly off or holiday and cannot be marked absent" },
@@ -130,6 +135,17 @@ export async function PUT(request) {
           date,
           employee: { $in: presentIds },
           status: "present",
+          $or: [{ dutyApproval: { $exists: false } }, { dutyApproval: null }],
+        },
+        { $set: { dutyApproval: "pending" } },
+      );
+    }
+    if (holidayHalfDutyIds.length > 0) {
+      await Attendance.updateMany(
+        {
+          date,
+          employee: { $in: holidayHalfDutyIds },
+          status: "half-day",
           $or: [{ dutyApproval: { $exists: false } }, { dutyApproval: null }],
         },
         { $set: { dutyApproval: "pending" } },

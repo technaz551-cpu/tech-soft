@@ -41,10 +41,22 @@ export function previousPeriod(year, month) {
   };
 }
 
-export function monthlySalary(employee) {
+/**
+ * Monthly base salary for payroll. Uses updated salary only from incrementDate onward
+ * (by attendance month). attendanceMonthKey is YYYY-MM (the month attendance is counted for).
+ */
+export function monthlySalary(employee, attendanceMonthKey) {
+  const current = Math.max(0, Number(employee?.currentSalary) || 0);
   const updated = Number(employee?.updatedSalary) || 0;
-  const current = Number(employee?.currentSalary) || 0;
-  return updated > 0 ? updated : Math.max(0, current);
+  if (updated <= 0) return current;
+
+  const incrementDate = String(employee?.incrementDate || "").trim();
+  if (!incrementDate) return updated;
+
+  if (!attendanceMonthKey) return updated;
+
+  const periodStart = `${attendanceMonthKey}-01`;
+  return incrementDate <= periodStart ? updated : current;
 }
 
 export function netSalary(amount, extra, deduction) {
@@ -84,6 +96,7 @@ export function calculateSalary({
     dutyDays: 0,
     dutyPay: 0,
     amount: 0,
+    baseSalary: 0,
     attendanceMonth: previous?.key || "",
     note: "",
     firstSalary: false,
@@ -110,6 +123,7 @@ export function calculateSalary({
 
   const counts = { present: 0, absent: 0, unmarked: 0, unpaidHoliday: 0, leave: 0, halfDay: 0 };
   let dutyDays = 0;
+  let weeklyOffDeductionDays = 0;
   const startDay = Number(countedFrom.slice(8, 10));
   for (let day = startDay; day <= previous.days; day += 1) {
     const date = `${previous.key}-${String(day).padStart(2, "0")}`;
@@ -117,7 +131,27 @@ export function calculateSalary({
     const status = record?.status || "";
     const offType = holidayType.get(date) || "";
     const weeklyOff = isWeeklyOffKey(date, weeklyOffDays);
-    if (status === "present" && record?.dutyApproval === "approved" && (offType || weeklyOff)) {
+    if (offType) {
+      if (status === "present") {
+        if (record?.dutyApproval === "approved") dutyDays += 1;
+        counts.present += 1;
+        continue;
+      }
+      if (status === "half-day") {
+        if (record?.dutyApproval === "approved") dutyDays += 0.5;
+        continue;
+      }
+      if (status === "leave") {
+        counts.leave += 1;
+        continue;
+      }
+      if (offType === "unpaid") {
+        counts.unpaidHoliday += 1;
+        continue;
+      }
+      continue;
+    }
+    if (status === "present" && record?.dutyApproval === "approved" && weeklyOff) {
       dutyDays += 1;
     }
     if (status === "present") {
@@ -132,16 +166,21 @@ export function calculateSalary({
       counts.halfDay += 1;
       continue;
     }
-    if (offType === "unpaid") {
-      counts.unpaidHoliday += 1;
+    if (weeklyOff) {
+      if (status !== "present" && status !== "leave" && status !== "half-day") {
+        weeklyOffDeductionDays += 1;
+      }
       continue;
     }
-    if (offType === "paid" || weeklyOff) continue;
     if (status === "absent") counts.absent += 1;
     else counts.unmarked += 1;
   }
 
-  const base = monthlySalary(employee);
+  if (counts.present === 0 && weeklyOffDeductionDays > 0) {
+    counts.unmarked += weeklyOffDeductionDays;
+  }
+
+  const base = monthlySalary(employee, previous.key);
   const deducted = counts.absent + counts.unmarked + counts.unpaidHoliday + beforeJoining + counts.halfDay * 0.5;
   const daily = base / SALARY_DAY_DIVISOR;
   const raw = base - daily * deducted;
@@ -154,6 +193,7 @@ export function calculateSalary({
     dutyDays,
     dutyPay,
     amount,
+    baseSalary: base,
     attendanceMonth: previous.key,
     note: "",
     firstSalary: false,

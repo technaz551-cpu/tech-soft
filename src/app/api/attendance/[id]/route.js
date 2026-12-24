@@ -51,16 +51,13 @@ export async function PATCH(request, { params }) {
     await connectDB();
     const record = await Attendance.findById(id);
     if (!record) return invalidId();
-    if (record.status !== "present") {
-      return NextResponse.json(
-        { ok: false, error: "Only present extra-duty attendance can be reviewed" },
-        { status: 400 },
-      );
-    }
     const weeklyOffDays = await loadWeeklyOffDays();
     const weeklyOff = isWeeklyOffKey(record.date, weeklyOffDays);
-    const holiday = weeklyOff ? null : await Holiday.findOne({ date: record.date }).select("_id").lean();
-    if (!weeklyOff && !holiday) {
+    const holiday = await Holiday.findOne({ date: record.date }).select("_id").lean();
+    const holidayHalfDuty = Boolean(holiday) && record.status === "half-day";
+    const weeklyOffPresentDuty = weeklyOff && record.status === "present" && !holiday;
+    const holidayPresentDuty = Boolean(holiday) && record.status === "present";
+    if (!holidayHalfDuty && !holidayPresentDuty && !weeklyOffPresentDuty) {
       return NextResponse.json(
         { ok: false, error: "Only holiday or weekly off duty can be reviewed" },
         { status: 400 },

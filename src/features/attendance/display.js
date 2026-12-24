@@ -23,6 +23,15 @@ export function displayAttendance(status, date, holidays, weeklyOffDays = DEFAUL
         duty: true,
       };
     }
+    if (stored === "half-day") {
+      return {
+        label: "Half Day (Holiday Duty)",
+        pill: "bg-sky-500/10 text-sky-700",
+        tone: "text-sky-700",
+        counted: "",
+        duty: true,
+      };
+    }
   }
   if (kind === "weekly-off") {
     if (!stored || stored === "absent") {
