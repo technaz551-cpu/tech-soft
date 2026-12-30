@@ -1,4 +1,5 @@
 import { api } from "@/lib/api";
+import { removeById, updateListCache, upsertById } from "@/lib/rtkCacheHelpers";
 
 const directorsApi = api.injectEndpoints({
   endpoints: (build) => ({
@@ -23,7 +24,16 @@ const directorsApi = api.injectEndpoints({
         method: "POST",
         body,
       }),
-      invalidatesTags: [{ type: "Director", id: "LIST" }],
+      async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          updateListCache(dispatch, "getDirectors", undefined, (draft) => {
+            upsertById(draft, data);
+          });
+        } catch {
+          /* keep cache */
+        }
+      },
     }),
     updateDirector: build.mutation({
       query: ({ id, ...body }) => ({
@@ -31,20 +41,33 @@ const directorsApi = api.injectEndpoints({
         method: "PATCH",
         body,
       }),
-      invalidatesTags: (_result, _error, { id }) => [
-        { type: "Director", id },
-        { type: "Director", id: "LIST" },
-      ],
+      async onQueryStarted({ id }, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          updateListCache(dispatch, "getDirectors", undefined, (draft) => {
+            upsertById(draft, data);
+          });
+          dispatch(api.util.updateQueryData("getDirector", id, () => data));
+        } catch {
+          /* keep cache */
+        }
+      },
     }),
     deleteDirector: build.mutation({
       query: (id) => ({
         url: `directors/${id}`,
         method: "DELETE",
       }),
-      invalidatesTags: (_result, _error, id) => [
-        { type: "Director", id },
-        { type: "Director", id: "LIST" },
-      ],
+      async onQueryStarted(id, { dispatch, queryFulfilled }) {
+        try {
+          await queryFulfilled;
+          updateListCache(dispatch, "getDirectors", undefined, (draft) => {
+            removeById(draft, id);
+          });
+        } catch {
+          /* keep cache */
+        }
+      },
     }),
   }),
   overrideExisting: false,

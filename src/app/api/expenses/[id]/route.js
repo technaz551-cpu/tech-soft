@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import mongoose from "mongoose";
 import connectDB from "@/lib/db";
 import { errorResponse, requireAdmin } from "@/lib/apiAuth";
+import { invalidateSpentCache } from "@/models/Budget";
 import { Expense, parseExpenseInput, serializeExpense } from "@/models/Expense";
 
 function invalidId() {
@@ -40,6 +41,7 @@ export async function PATCH(request, { params }) {
       runValidators: true,
     });
     if (!expense) return invalidId();
+    invalidateSpentCache();
     return NextResponse.json(serializeExpense(expense));
   } catch (error) {
     return errorResponse(error, "Could not update expense");
@@ -57,6 +59,7 @@ export async function DELETE(_request, { params }) {
     await connectDB();
     const expense = await Expense.findByIdAndDelete(id);
     if (!expense) return invalidId();
+    invalidateSpentCache();
     return NextResponse.json({ ok: true });
   } catch (error) {
     return errorResponse(error, "Could not delete expense");

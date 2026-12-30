@@ -1,4 +1,5 @@
 import { api } from "@/lib/api";
+import { removeById, updateListCache, upsertById } from "@/lib/rtkCacheHelpers";
 
 const salariesApi = api.injectEndpoints({
   endpoints: (build) => ({
@@ -18,7 +19,16 @@ const salariesApi = api.injectEndpoints({
         method: "POST",
         body,
       }),
-      invalidatesTags: [{ type: "Salary", id: "LIST" }],
+      async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          updateListCache(dispatch, "getSalaries", undefined, (draft) => {
+            upsertById(draft, data);
+          });
+        } catch {
+          /* keep cache */
+        }
+      },
     }),
     updateSalary: build.mutation({
       query: ({ id, ...body }) => ({
@@ -26,20 +36,32 @@ const salariesApi = api.injectEndpoints({
         method: "PATCH",
         body,
       }),
-      invalidatesTags: (_result, _error, { id }) => [
-        { type: "Salary", id },
-        { type: "Salary", id: "LIST" },
-      ],
+      async onQueryStarted({ id }, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          updateListCache(dispatch, "getSalaries", undefined, (draft) => {
+            upsertById(draft, data);
+          });
+        } catch {
+          /* keep cache */
+        }
+      },
     }),
     deleteSalary: build.mutation({
       query: (id) => ({
         url: `salaries/${id}`,
         method: "DELETE",
       }),
-      invalidatesTags: (_result, _error, id) => [
-        { type: "Salary", id },
-        { type: "Salary", id: "LIST" },
-      ],
+      async onQueryStarted(id, { dispatch, queryFulfilled }) {
+        try {
+          await queryFulfilled;
+          updateListCache(dispatch, "getSalaries", undefined, (draft) => {
+            removeById(draft, id);
+          });
+        } catch {
+          /* keep cache */
+        }
+      },
     }),
     refreshSalaries: build.mutation({
       query: (body) => ({
@@ -47,7 +69,15 @@ const salariesApi = api.injectEndpoints({
         method: "POST",
         body,
       }),
-      invalidatesTags: [{ type: "Salary", id: "LIST" }],
+      async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          if (!Array.isArray(data?.records)) return;
+          dispatch(api.util.updateQueryData("getSalaries", undefined, () => data.records));
+        } catch {
+          /* keep cache */
+        }
+      },
     }),
   }),
   overrideExisting: false,

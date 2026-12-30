@@ -1,4 +1,5 @@
 import { api } from "@/lib/api";
+import { removeById, sortByFullName, updateListCache, upsertById } from "@/lib/rtkCacheHelpers";
 
 const employeesApi = api.injectEndpoints({
   endpoints: (build) => ({
@@ -22,7 +23,17 @@ const employeesApi = api.injectEndpoints({
         method: "POST",
         body,
       }),
-      invalidatesTags: [{ type: "Employee", id: "LIST" }],
+      async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          updateListCache(dispatch, "getEmployees", undefined, (draft) => {
+            upsertById(draft, data);
+            sortByFullName(draft);
+          });
+        } catch {
+          /* keep cache */
+        }
+      },
     }),
     updateEmployee: build.mutation({
       query: ({ id, ...body }) => ({
@@ -30,21 +41,35 @@ const employeesApi = api.injectEndpoints({
         method: "PATCH",
         body,
       }),
-      invalidatesTags: (_result, _error, { id }) => [
-        { type: "Employee", id },
-        { type: "Employee", id: "LIST" },
-      ],
+      async onQueryStarted({ id }, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          updateListCache(dispatch, "getEmployees", undefined, (draft) => {
+            upsertById(draft, data);
+            sortByFullName(draft);
+          });
+          dispatch(api.util.updateQueryData("getEmployee", id, () => data));
+        } catch {
+          /* keep cache */
+        }
+      },
     }),
     deleteEmployee: build.mutation({
       query: (id) => ({
         url: `employees/${id}`,
         method: "DELETE",
       }),
-      invalidatesTags: (_result, _error, id) => [
-        { type: "Employee", id },
-        { type: "Employee", id: "LIST" },
-        "Attendance",
-      ],
+      async onQueryStarted(id, { dispatch, queryFulfilled }) {
+        try {
+          await queryFulfilled;
+          updateListCache(dispatch, "getEmployees", undefined, (draft) => {
+            removeById(draft, id);
+          });
+        } catch {
+          /* keep cache */
+        }
+      },
+      invalidatesTags: ["Attendance"],
     }),
   }),
   overrideExisting: false,

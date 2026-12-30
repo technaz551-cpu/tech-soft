@@ -1,4 +1,5 @@
 import { api } from "@/lib/api";
+import { removeById, updateListCache, upsertById } from "@/lib/rtkCacheHelpers";
 
 const holidaysApi = api.injectEndpoints({
   endpoints: (build) => ({
@@ -16,7 +17,16 @@ const holidaysApi = api.injectEndpoints({
         method: "POST",
         body,
       }),
-      invalidatesTags: [{ type: "Holiday", id: "LIST" }],
+      async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          updateListCache(dispatch, "getHolidays", undefined, (draft) => {
+            upsertById(draft, data);
+          });
+        } catch {
+          /* keep cache */
+        }
+      },
     }),
     updateHoliday: build.mutation({
       query: ({ id, ...body }) => ({
@@ -24,20 +34,32 @@ const holidaysApi = api.injectEndpoints({
         method: "PATCH",
         body,
       }),
-      invalidatesTags: (_result, _error, { id }) => [
-        { type: "Holiday", id },
-        { type: "Holiday", id: "LIST" },
-      ],
+      async onQueryStarted({ id }, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          updateListCache(dispatch, "getHolidays", undefined, (draft) => {
+            upsertById(draft, data);
+          });
+        } catch {
+          /* keep cache */
+        }
+      },
     }),
     deleteHoliday: build.mutation({
       query: (id) => ({
         url: `holidays/${id}`,
         method: "DELETE",
       }),
-      invalidatesTags: (_result, _error, id) => [
-        { type: "Holiday", id },
-        { type: "Holiday", id: "LIST" },
-      ],
+      async onQueryStarted(id, { dispatch, queryFulfilled }) {
+        try {
+          await queryFulfilled;
+          updateListCache(dispatch, "getHolidays", undefined, (draft) => {
+            removeById(draft, id);
+          });
+        } catch {
+          /* keep cache */
+        }
+      },
     }),
   }),
   overrideExisting: false,

@@ -5,11 +5,10 @@ import { errorResponse, requireAdmin } from "@/lib/apiAuth";
 import {
   Budget,
   assertUniqueBudget,
-  budgetSpentKey,
   duplicateBudgetError,
   parseBudgetInput,
   serializeBudget,
-  spentByBudgetKey,
+  spentAmountForBudget,
 } from "@/models/Budget";
 
 function invalidId() {
@@ -27,8 +26,8 @@ export async function GET(_request, { params }) {
     await connectDB();
     const budget = await Budget.findById(id);
     if (!budget) return invalidId();
-    const spent = await spentByBudgetKey();
-    return NextResponse.json(serializeBudget(budget, spent.get(budgetSpentKey(budget)) || 0));
+    const spentAmount = await spentAmountForBudget(budget);
+    return NextResponse.json(serializeBudget(budget, spentAmount));
   } catch (error) {
     return errorResponse(error, "Could not load budget");
   }
@@ -50,8 +49,8 @@ export async function PATCH(request, { params }) {
       runValidators: true,
     });
     if (!budget) return invalidId();
-    const spent = await spentByBudgetKey();
-    return NextResponse.json(serializeBudget(budget, spent.get(budgetSpentKey(budget)) || 0));
+    const spentAmount = await spentAmountForBudget(budget);
+    return NextResponse.json(serializeBudget(budget, spentAmount));
   } catch (error) {
     return errorResponse(duplicateBudgetError(error), "Could not update budget");
   }

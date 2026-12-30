@@ -30,7 +30,6 @@ export async function POST(request) {
     const body = await request.json();
     const data = parseEmployeeInput(body);
     await connectDB();
-    await removeLegacySalary();
     const employee = await Employee.create(data);
     return NextResponse.json(serializeEmployee(employee), { status: 201 });
   } catch (error) {

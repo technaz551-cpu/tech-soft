@@ -1,8 +1,9 @@
 import mongoose from "mongoose";
-import { budgetMonthKey, expenseMonthKey, nextPeriod, normalizeCategory } from "@/features/budget/carry";
+import { budgetMonthKey, normalizeCategory } from "@/features/budget/carry";
 import { EXPENSE_CATEGORIES } from "@/features/expenses/options";
-import { BudgetCarry } from "@/models/BudgetCarry";
 import { Expense } from "@/models/Expense";
+
+const SPENT_CACHE_TTL_MS = 30_000;
 
 const MONTHS = ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12"];
 const YEAR_KEY = /^\d{4}$/;
@@ -86,7 +87,42 @@ export async function assertUniqueBudget({ category, year, month, ignoreId }) {
   }
 }
 
-export async function spentByBudgetKey() {
+function spentCacheStore() {
+  if (!global.__technazBudgetSpentCache) {
+    global.__technazBudgetSpentCache = { expiresAt: 0, data: null };
+  }
+  return global.__technazBudgetSpentCache;
+}
+
+export function invalidateSpentCache() {
+  const store = spentCacheStore();
+  store.expiresAt = 0;
+  store.data = null;
+}
+
+export async function spentAmountForBudget(budget) {
+  const category = normalizeCategory(budget.category);
+  const monthKey = budgetMonthKey(budget.year, budget.month);
+  if (!category || !monthKey) return 0;
+
+  const rows = await Expense.aggregate([
+    {
+      $match: {
+        category,
+        date: { $gte: `${monthKey}-01`, $lte: `${monthKey}-31` },
+      },
+    },
+    { $group: { _id: null, total: { $sum: "$amount" } } },
+  ]);
+  return Number(rows[0]?.total) || 0;
+}
+
+export async function spentByBudgetKey({ fresh = false } = {}) {
+  const store = spentCacheStore();
+  if (!fresh && store.data && Date.now() < store.expiresAt) {
+    return store.data;
+  }
+
   const rows = await Expense.aggregate([
     {
       $project: {
@@ -119,6 +155,8 @@ export async function spentByBudgetKey() {
     if (!category || !monthKey) continue;
     totals.set(`${category}|${monthKey}`, row.total);
   }
+  store.data = totals;
+  store.expiresAt = Date.now() + SPENT_CACHE_TTL_MS;
   return totals;
 }
 
@@ -127,43 +165,6 @@ export function budgetSpentKey(budget) {
   const monthKey = budgetMonthKey(budget.year, budget.month);
   if (!category || !monthKey) return "";
   return `${category}|${monthKey}`;
-}
-
-export async function syncCarryForward(records, spent) {
-  const byMonth = new Map();
-  records.forEach((record) => {
-    const source = budgetMonthKey(record.year, record.month);
-    if (!source) return;
-    const remaining = (Number(record.amount) || 0) - (spent.get(budgetSpentKey(record)) || 0);
-    byMonth.set(source, (byMonth.get(source) || 0) + remaining);
-  });
-
-  const carries = [...byMonth.entries()].flatMap(([source, amount]) => {
-    const next = nextPeriod(source.slice(0, 4), source.slice(5, 7));
-    if (!next) return [];
-    return [{ source, target: `${next.year}-${next.month}`, amount }];
-  });
-
-  await Promise.all(
-    carries.map((carry) =>
-      BudgetCarry.findOneAndUpdate(
-        { month: carry.target },
-        {
-          month: carry.target,
-          sourceMonth: carry.source,
-          amount: carry.amount,
-          year: carry.target,
-          sourceYear: carry.source.slice(0, 4),
-        },
-        { upsert: true, new: true },
-      ),
-    ),
-  );
-
-  const targets = carries.map((carry) => carry.target);
-  await BudgetCarry.deleteMany({
-    month: { $exists: true, $nin: targets.length ? targets : ["__none__"] },
-  });
 }
 
 export function duplicateBudgetError(error) {

@@ -24,6 +24,7 @@ const expenseSchema = new mongoose.Schema(
 );
 
 expenseSchema.index({ date: -1, createdAt: -1 });
+expenseSchema.index({ category: 1, date: 1 });
 
 if (mongoose.models.Expense) {
   mongoose.deleteModel("Expense");

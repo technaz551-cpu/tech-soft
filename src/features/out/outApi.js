@@ -1,4 +1,5 @@
 import { api } from "@/lib/api";
+import { removeById, updateListCache, upsertById } from "@/lib/rtkCacheHelpers";
 
 const outApi = api.injectEndpoints({
   endpoints: (build) => ({
@@ -22,7 +23,16 @@ const outApi = api.injectEndpoints({
         method: "POST",
         body,
       }),
-      invalidatesTags: [{ type: "Out", id: "LIST" }],
+      async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          updateListCache(dispatch, "getOutRecords", undefined, (draft) => {
+            upsertById(draft, data);
+          });
+        } catch {
+          /* keep cache */
+        }
+      },
     }),
     updateOutRecord: build.mutation({
       query: ({ id, ...body }) => ({
@@ -30,20 +40,33 @@ const outApi = api.injectEndpoints({
         method: "PATCH",
         body,
       }),
-      invalidatesTags: (_result, _error, { id }) => [
-        { type: "Out", id },
-        { type: "Out", id: "LIST" },
-      ],
+      async onQueryStarted({ id }, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          updateListCache(dispatch, "getOutRecords", undefined, (draft) => {
+            upsertById(draft, data);
+          });
+          dispatch(api.util.updateQueryData("getOutRecord", id, () => data));
+        } catch {
+          /* keep cache */
+        }
+      },
     }),
     deleteOutRecord: build.mutation({
       query: (id) => ({
         url: `out/${id}`,
         method: "DELETE",
       }),
-      invalidatesTags: (_result, _error, id) => [
-        { type: "Out", id },
-        { type: "Out", id: "LIST" },
-      ],
+      async onQueryStarted(id, { dispatch, queryFulfilled }) {
+        try {
+          await queryFulfilled;
+          updateListCache(dispatch, "getOutRecords", undefined, (draft) => {
+            removeById(draft, id);
+          });
+        } catch {
+          /* keep cache */
+        }
+      },
     }),
   }),
   overrideExisting: false,

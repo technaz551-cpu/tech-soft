@@ -1,4 +1,5 @@
 import { api } from "@/lib/api";
+import { removeById, updateListCache, upsertById } from "@/lib/rtkCacheHelpers";
 
 const expensesApi = api.injectEndpoints({
   endpoints: (build) => ({
@@ -22,10 +23,17 @@ const expensesApi = api.injectEndpoints({
         method: "POST",
         body,
       }),
-      invalidatesTags: [
-        { type: "Expense", id: "LIST" },
-        { type: "Budget", id: "LIST" },
-      ],
+      async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          updateListCache(dispatch, "getExpenses", undefined, (draft) => {
+            upsertById(draft, data);
+          });
+        } catch {
+          /* keep cache; user can refresh */
+        }
+      },
+      invalidatesTags: [{ type: "Budget", id: "LIST" }],
     }),
     updateExpense: build.mutation({
       query: ({ id, ...body }) => ({
@@ -33,22 +41,35 @@ const expensesApi = api.injectEndpoints({
         method: "PATCH",
         body,
       }),
-      invalidatesTags: (_result, _error, { id }) => [
-        { type: "Expense", id },
-        { type: "Expense", id: "LIST" },
-        { type: "Budget", id: "LIST" },
-      ],
+      async onQueryStarted({ id }, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          updateListCache(dispatch, "getExpenses", undefined, (draft) => {
+            upsertById(draft, data);
+          });
+          dispatch(api.util.updateQueryData("getExpenseById", id, () => data));
+        } catch {
+          /* keep cache */
+        }
+      },
+      invalidatesTags: [{ type: "Budget", id: "LIST" }],
     }),
     deleteExpense: build.mutation({
       query: (id) => ({
         url: `expenses/${id}`,
         method: "DELETE",
       }),
-      invalidatesTags: (_result, _error, id) => [
-        { type: "Expense", id },
-        { type: "Expense", id: "LIST" },
-        { type: "Budget", id: "LIST" },
-      ],
+      async onQueryStarted(id, { dispatch, queryFulfilled }) {
+        try {
+          await queryFulfilled;
+          updateListCache(dispatch, "getExpenses", undefined, (draft) => {
+            removeById(draft, id);
+          });
+        } catch {
+          /* keep cache */
+        }
+      },
+      invalidatesTags: [{ type: "Budget", id: "LIST" }],
     }),
   }),
   overrideExisting: false,

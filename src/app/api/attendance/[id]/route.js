@@ -83,7 +83,7 @@ export async function DELETE(_request, { params }) {
     await connectDB();
     const record = await Attendance.findByIdAndDelete(id);
     if (!record) return invalidId();
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, record: serializeAttendance(record) });
   } catch (error) {
     return errorResponse(error, "Could not delete attendance");
   }

@@ -1,4 +1,5 @@
 import { api } from "@/lib/api";
+import { removeById, updateListCache, upsertById } from "@/lib/rtkCacheHelpers";
 
 const budgetApi = api.injectEndpoints({
   endpoints: (build) => ({
@@ -22,7 +23,16 @@ const budgetApi = api.injectEndpoints({
         method: "POST",
         body,
       }),
-      invalidatesTags: [{ type: "Budget", id: "LIST" }],
+      async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          updateListCache(dispatch, "getBudgets", undefined, (draft) => {
+            upsertById(draft, data);
+          });
+        } catch {
+          /* keep cache */
+        }
+      },
     }),
     updateBudget: build.mutation({
       query: ({ id, ...body }) => ({
@@ -30,20 +40,33 @@ const budgetApi = api.injectEndpoints({
         method: "PATCH",
         body,
       }),
-      invalidatesTags: (_result, _error, { id }) => [
-        { type: "Budget", id },
-        { type: "Budget", id: "LIST" },
-      ],
+      async onQueryStarted({ id }, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          updateListCache(dispatch, "getBudgets", undefined, (draft) => {
+            upsertById(draft, data);
+          });
+          dispatch(api.util.updateQueryData("getBudgetById", id, () => data));
+        } catch {
+          /* keep cache */
+        }
+      },
     }),
     deleteBudget: build.mutation({
       query: (id) => ({
         url: `budget/${id}`,
         method: "DELETE",
       }),
-      invalidatesTags: (_result, _error, id) => [
-        { type: "Budget", id },
-        { type: "Budget", id: "LIST" },
-      ],
+      async onQueryStarted(id, { dispatch, queryFulfilled }) {
+        try {
+          await queryFulfilled;
+          updateListCache(dispatch, "getBudgets", undefined, (draft) => {
+            removeById(draft, id);
+          });
+        } catch {
+          /* keep cache */
+        }
+      },
     }),
   }),
   overrideExisting: false,

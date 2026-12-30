@@ -6,10 +6,10 @@ import {
   assertUniqueBudget,
   budgetSpentKey,
   duplicateBudgetError,
+  spentAmountForBudget,
   parseBudgetInput,
   serializeBudget,
   spentByBudgetKey,
-  syncCarryForward,
 } from "@/models/Budget";
 
 export async function GET() {
@@ -22,7 +22,6 @@ export async function GET() {
       Budget.find().sort({ year: -1, month: -1, createdAt: -1 }).lean(),
       spentByBudgetKey(),
     ]);
-    await syncCarryForward(records, spent);
     return NextResponse.json(
       records.map((record) => serializeBudget(record, spent.get(budgetSpentKey(record)) || 0)),
     );
@@ -40,8 +39,8 @@ export async function POST(request) {
     await connectDB();
     await assertUniqueBudget(data);
     const budget = await Budget.create(data);
-    const spent = await spentByBudgetKey();
-    return NextResponse.json(serializeBudget(budget, spent.get(budgetSpentKey(budget)) || 0), {
+    const spentAmount = await spentAmountForBudget(budget);
+    return NextResponse.json(serializeBudget(budget, spentAmount), {
       status: 201,
     });
   } catch (error) {

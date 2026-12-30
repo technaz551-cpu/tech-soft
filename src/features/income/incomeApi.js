@@ -1,4 +1,5 @@
 import { api } from "@/lib/api";
+import { patchIncomeCaches, removeById, updateListCache, upsertById } from "@/lib/rtkCacheHelpers";
 
 const incomeApi = api.injectEndpoints({
   endpoints: (build) => ({
@@ -22,7 +23,17 @@ const incomeApi = api.injectEndpoints({
         method: "POST",
         body,
       }),
-      invalidatesTags: [{ type: "Income", id: "LIST" }],
+      async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          const monthKey = String(data.date || "").slice(0, 7);
+          patchIncomeCaches(dispatch, monthKey, (draft) => {
+            upsertById(draft, data);
+          });
+        } catch {
+          /* keep cache */
+        }
+      },
     }),
     updateIncome: build.mutation({
       query: ({ id, ...body }) => ({
@@ -30,20 +41,36 @@ const incomeApi = api.injectEndpoints({
         method: "PATCH",
         body,
       }),
-      invalidatesTags: (_result, _error, { id }) => [
-        { type: "Income", id },
-        { type: "Income", id: "LIST" },
-      ],
+      async onQueryStarted({ id }, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          const monthKey = String(data.date || "").slice(0, 7);
+          patchIncomeCaches(dispatch, monthKey, (draft) => {
+            upsertById(draft, data);
+          });
+          dispatch(api.util.updateQueryData("getIncomeById", id, () => data));
+        } catch {
+          /* keep cache */
+        }
+      },
     }),
     deleteIncome: build.mutation({
       query: (id) => ({
         url: `income/${id}`,
         method: "DELETE",
       }),
-      invalidatesTags: (_result, _error, id) => [
-        { type: "Income", id },
-        { type: "Income", id: "LIST" },
-      ],
+      async onQueryStarted(id, { dispatch, queryFulfilled, getState }) {
+        try {
+          await queryFulfilled;
+          for (const arg of api.util.selectCachedArgsForQuery(getState(), "getIncome")) {
+            updateListCache(dispatch, "getIncome", arg, (draft) => {
+              removeById(draft, id);
+            });
+          }
+        } catch {
+          /* keep cache */
+        }
+      },
     }),
   }),
   overrideExisting: false,
