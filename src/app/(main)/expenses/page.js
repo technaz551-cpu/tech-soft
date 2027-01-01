@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { EXPENSE_CATEGORIES, PAYMENT_METHODS } from "@/features/expenses/options";
-import { previousMonthRemaining, previousPeriod } from "@/features/budget/carry";
+import { monthBudgetTotals, previousPeriod } from "@/features/budget/carry";
 import { useGetBudgetsQuery } from "@/features/budget/budgetApi";
 import {
   useCreateExpenseMutation,
@@ -103,25 +103,12 @@ export default function ExpensesPage() {
     [monthRecords],
   );
 
-  const budgetMonthRecords = useMemo(
-    () => budgets.filter((record) => record.month === month && record.year === year),
-    [budgets, month, year],
-  );
-  const monthBudget = useMemo(
-    () => budgetMonthRecords.reduce((sum, record) => sum + (Number(record.amount) || 0), 0),
-    [budgetMonthRecords],
-  );
   const previous = previousPeriod(year, month);
-  const carryForward = useMemo(
-    () => previousMonthRemaining(budgets, year, month),
-    [budgets, year, month],
+  const budgetTotals = useMemo(
+    () => monthBudgetTotals({ budgets, expenses: records, year, month }),
+    [budgets, records, year, month],
   );
-  const totalBudget = monthBudget + carryForward;
-  const totalSpent = useMemo(
-    () => budgetMonthRecords.reduce((sum, record) => sum + (Number(record.spent) || 0), 0),
-    [budgetMonthRecords],
-  );
-  const remainingBudget = totalBudget - totalSpent;
+  const { carryForward, totalBudget, totalSpent, remainingBudget } = budgetTotals;
   const periodLabel = `${monthLabel} ${year}`;
 
   const filtered = useMemo(() => {

@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import ConfirmDialog from "@/components/ConfirmDialog";
-import { previousMonthRemaining, previousPeriod } from "@/features/budget/carry";
+import { monthBudgetTotals, previousPeriod } from "@/features/budget/carry";
+import { useGetExpensesQuery } from "@/features/expenses/expensesApi";
 import { EXPENSE_CATEGORIES } from "@/features/expenses/options";
 import {
   useCreateBudgetMutation,
@@ -54,7 +55,9 @@ function monthName(value) {
 
 export default function BudgetPage() {
   const { data, isLoading, isError, error } = useGetBudgetsQuery();
+  const { data: expenseData } = useGetExpensesQuery();
   const records = data ?? EMPTY_LIST;
+  const expenses = expenseData ?? EMPTY_LIST;
   const [createBudget, { isLoading: creating }] = useCreateBudgetMutation();
   const [updateBudget, { isLoading: updating }] = useUpdateBudgetMutation();
   const [deleteBudget, { isLoading: deleting }] = useDeleteBudgetMutation();
@@ -81,21 +84,12 @@ export default function BudgetPage() {
     [records, month, year],
   );
 
-  const monthBudget = useMemo(
-    () => monthRecords.reduce((sum, record) => sum + (Number(record.amount) || 0), 0),
-    [monthRecords],
-  );
   const previous = previousPeriod(year, month);
-  const carryForward = useMemo(
-    () => previousMonthRemaining(records, year, month),
-    [records, year, month],
+  const budgetTotals = useMemo(
+    () => monthBudgetTotals({ budgets: records, expenses, year, month }),
+    [records, expenses, year, month],
   );
-  const totalBudget = monthBudget + carryForward;
-  const totalSpent = useMemo(
-    () => monthRecords.reduce((sum, record) => sum + (Number(record.spent) || 0), 0),
-    [monthRecords],
-  );
-  const remainingBudget = totalBudget - totalSpent;
+  const { carryForward, totalBudget, totalSpent, remainingBudget } = budgetTotals;
 
   const filtered = useMemo(() => {
     const term = query.trim().toLowerCase();

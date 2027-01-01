@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { useGetAttendanceQuery } from "@/features/attendance/attendanceApi";
+import { isEmployeeEligibleForPayrollMonth } from "@/features/employees/eligibility";
 import { useGetEmployeesQuery } from "@/features/employees/employeesApi";
 import { useGetHolidaysQuery } from "@/features/holidays/holidaysApi";
 import { useGetOrganizationQuery } from "@/features/organization/organizationApi";
@@ -153,7 +154,11 @@ export default function SalariesPage() {
 
   const rows = useMemo(() => {
     return employees
-      .filter((employee) => employee.status === "active")
+      .filter(
+        (employee) =>
+          savedByEmployee.has(employee.id) ||
+          isEmployeeEligibleForPayrollMonth(employee, year, month),
+      )
       .map((employee) => {
         const local = localSaved[`${year}|${month}|${employee.id}`];
         const server = savedByEmployee.get(employee.id);

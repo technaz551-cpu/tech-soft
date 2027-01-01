@@ -8,7 +8,8 @@ import {
   parseAttendanceEntry,
   serializeAttendance,
 } from "@/models/Attendance";
-import { Employee } from "@/models/Employee";
+import { isEmployeeEligibleForAttendance } from "@/features/employees/eligibility";
+import { Employee, serializeEmployee } from "@/models/Employee";
 import { Holiday } from "@/models/Holiday";
 import { isWeeklyOffKey } from "@/features/attendance/weeklyOff";
 import { loadWeeklyOffDays } from "@/models/Organization";
@@ -120,10 +121,19 @@ export async function PUT(request) {
       );
     }
     const ids = operations.map((item) => item.updateOne.filter.employee);
-    const found = await Employee.countDocuments({ _id: { $in: ids } });
-    if (found !== new Set(ids.map(String)).size) {
+    const employeeDocs = await Employee.find({ _id: { $in: ids } });
+    if (employeeDocs.length !== new Set(ids.map(String)).size) {
       return NextResponse.json(
         { ok: false, error: "One of the employees no longer exists" },
+        { status: 400 },
+      );
+    }
+    const ineligible = employeeDocs.find(
+      (doc) => !isEmployeeEligibleForAttendance(serializeEmployee(doc), date),
+    );
+    if (ineligible) {
+      return NextResponse.json(
+        { ok: false, error: "Attendance cannot be saved for inactive or ineligible employees" },
         { status: 400 },
       );
     }

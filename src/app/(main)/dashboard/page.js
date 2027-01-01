@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useGetAttendanceQuery } from "@/features/attendance/attendanceApi";
-import { previousMonthRemaining } from "@/features/budget/carry";
+import { monthBudgetTotals } from "@/features/budget/carry";
 import { useGetBudgetsQuery } from "@/features/budget/budgetApi";
 import { useGetEmployeesQuery } from "@/features/employees/employeesApi";
 import { useGetExpensesQuery } from "@/features/expenses/expensesApi";
@@ -60,8 +60,18 @@ export default function DashboardPage() {
     const previousSpent = sumExpenses(expenses, previousMonth.key);
     const present = todayRecords.filter((record) => record.status === "present").length;
     const joined = employees.filter((employee) => String(employee.joiningDate || "").startsWith(`${currentYear}-${currentMonth}`)).length;
-    const remaining = remainingBudget(budgets, currentYear, currentMonth);
-    const previousRemaining = remainingBudget(budgets, previousMonth.year, previousMonth.month);
+    const remaining = monthBudgetTotals({
+      budgets,
+      expenses,
+      year: currentYear,
+      month: currentMonth,
+    }).remainingBudget;
+    const previousRemaining = monthBudgetTotals({
+      budgets,
+      expenses,
+      year: previousMonth.year,
+      month: previousMonth.month,
+    }).remainingBudget;
     return {
       employees: employees.length,
       joined,
@@ -536,19 +546,6 @@ function monthlyExpenses(records, year) {
     if (index >= 0 && index < 12) series[index] += Number(record.amount) || 0;
   });
   return series;
-}
-
-function remainingBudget(records, year, month) {
-  const monthBudget = records.reduce((sum, record) => {
-    if (record.year !== String(year) || record.month !== month) return sum;
-    return sum + (Number(record.amount) || 0);
-  }, 0);
-  const carry = previousMonthRemaining(records, year, month);
-  const spent = records.reduce((sum, record) => {
-    if (record.year !== String(year) || record.month !== month) return sum;
-    return sum + (Number(record.spent) || 0);
-  }, 0);
-  return monthBudget + carry - spent;
 }
 
 function countAttendance(records) {

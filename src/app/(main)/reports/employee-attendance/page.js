@@ -6,6 +6,7 @@ import { useGetAttendanceQuery } from "@/features/attendance/attendanceApi";
 import { useGetAttendancePolicyQuery } from "@/features/attendance/attendancePolicyApi";
 import { calendarKind, displayAttendance } from "@/features/attendance/display";
 import { DEFAULT_WEEKLY_OFF_DAYS, isWeeklyOffKey, normalizeWeeklyOffDays } from "@/features/attendance/weeklyOff";
+import { isEmployeeEmployedInCalendarMonth } from "@/features/employees/eligibility";
 import { useGetEmployeesQuery } from "@/features/employees/employeesApi";
 import { useGetHolidaysQuery } from "@/features/holidays/holidaysApi";
 import { useGetOrganizationQuery } from "@/features/organization/organizationApi";
@@ -218,6 +219,7 @@ export default function EmployeeAttendanceReportPage() {
 
   const rows = useMemo(() => {
     return employees
+      .filter((employee) => isEmployeeEmployedInCalendarMonth(employee, year, month))
       .map((employee) => {
         const counts = reportMonthCounts(employee, records, holidays, monthKey, today, weeklyOffDays);
         return {

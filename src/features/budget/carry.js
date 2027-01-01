@@ -48,3 +48,38 @@ export function previousMonthRemaining(records, year, month) {
     return sum + (Number(record.remaining) || 0);
   }, 0);
 }
+
+/** Sum expense amounts whose date falls in the given calendar month. */
+export function monthExpenseTotal(expenses, year, month) {
+  const monthKey = budgetMonthKey(year, month);
+  if (!monthKey) return 0;
+  return (expenses || []).reduce((sum, record) => {
+    if (!String(record?.date || "").startsWith(monthKey)) return sum;
+    return sum + (Number(record.amount) || 0);
+  }, 0);
+}
+
+/**
+ * Header totals for budget/expense screens: allocated budget + carry from last month,
+ * with spend taken from real expenses (so carry-only months still deduct correctly).
+ */
+export function monthBudgetTotals({ budgets, expenses, year, month }) {
+  const monthText = String(month || "").padStart(2, "0");
+  const yearText = String(year || "");
+  const monthRecords = (budgets || []).filter(
+    (record) => record.month === monthText && record.year === yearText,
+  );
+  const monthBudget = monthRecords.reduce((sum, record) => sum + (Number(record.amount) || 0), 0);
+  const carryForward = previousMonthRemaining(budgets || [], yearText, monthText);
+  const totalBudget = monthBudget + carryForward;
+  const expenseSpent = monthExpenseTotal(expenses, yearText, monthText);
+  const budgetSpent = monthRecords.reduce((sum, record) => sum + (Number(record.spent) || 0), 0);
+  const totalSpent = Math.max(expenseSpent, budgetSpent);
+  return {
+    monthBudget,
+    carryForward,
+    totalBudget,
+    totalSpent,
+    remainingBudget: totalBudget - totalSpent,
+  };
+}

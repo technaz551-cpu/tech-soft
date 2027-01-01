@@ -8,6 +8,7 @@ import DutyReview from "@/features/attendance/DutyReview";
 import { useGetAttendancePolicyQuery } from "@/features/attendance/attendancePolicyApi";
 import { calendarKind, displayAttendance } from "@/features/attendance/display";
 import { DEFAULT_WEEKLY_OFF_DAYS, normalizeWeeklyOffDays } from "@/features/attendance/weeklyOff";
+import { isEmployeeEligibleForAttendance } from "@/features/employees/eligibility";
 import { useGetEmployeesQuery } from "@/features/employees/employeesApi";
 import { useGetHolidaysQuery } from "@/features/holidays/holidaysApi";
 import { apiErrorMessage, formatDisplayDate, localDateKey } from "@/lib/format";
@@ -72,7 +73,11 @@ export default function AttendancePage() {
     () => normalizeWeeklyOffDays(attendancePolicy?.weeklyOffDays ?? DEFAULT_WEEKLY_OFF_DAYS),
     [attendancePolicy?.weeklyOffDays],
   );
-  const employees = employeeData ?? EMPTY_LIST;
+  const allEmployees = employeeData ?? EMPTY_LIST;
+  const employees = useMemo(
+    () => allEmployees.filter((employee) => isEmployeeEligibleForAttendance(employee, date)),
+    [allEmployees, date],
+  );
   const records = attendance?.records ?? EMPTY_LIST;
   const [saveAttendance, { isLoading: saving }] = useSaveAttendanceMutation();
   const [deleteAttendance, { isLoading: deleting }] = useDeleteAttendanceMutation();

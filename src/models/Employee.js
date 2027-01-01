@@ -134,7 +134,16 @@ export function parseEmployeeInput(body) {
   const employmentType = String(body?.employmentType || "").trim().toLowerCase();
   const workLocation = String(body?.workLocation || "").trim().toLowerCase();
   const address = String(body?.address || "").trim();
-  const status = body?.status === "inactive" ? "inactive" : "active";
+  let status = body?.status === "inactive" ? "inactive" : "active";
+  let lastWorkingDate = parseDate(body?.lastWorkingDate, "Last working date");
+  if (status === "inactive" && !lastWorkingDate) {
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    const y = yesterday.getFullYear();
+    const m = String(yesterday.getMonth() + 1).padStart(2, "0");
+    const d = String(yesterday.getDate()).padStart(2, "0");
+    lastWorkingDate = `${y}-${m}-${d}`;
+  }
   const currentSalary = parseMoney(body?.currentSalary, "Current salary");
   const incrementSalary = parseMoney(body?.incrementSalary, "Increment salary");
 
@@ -176,7 +185,7 @@ export function parseEmployeeInput(body) {
     designation,
     department,
     joiningDate: parseDate(body?.joiningDate, "Joining date"),
-    lastWorkingDate: parseDate(body?.lastWorkingDate, "Last working date"),
+    lastWorkingDate,
     employmentType,
     workLocation,
     currentSalary,

@@ -5,6 +5,8 @@ import { Attendance, serializeAttendance } from "@/models/Attendance";
 import { Employee } from "@/models/Employee";
 import { Holiday } from "@/models/Holiday";
 import { Salary, serializeSalary } from "@/models/Salary";
+import { isEmployeeEligibleForPayrollMonth } from "@/features/employees/eligibility";
+import { serializeEmployee } from "@/models/Employee";
 import { FIRST_SALARY_NOTE, calculateSalary, netSalary, previousPeriod } from "@/features/salaries/calculate";
 import { loadWeeklyOffDays } from "@/models/Organization";
 
@@ -29,8 +31,8 @@ export async function POST(request) {
     await connectDB();
     const weeklyOffDays = await loadWeeklyOffDays();
     const [employees, attendance, salaries, holidays] = await Promise.all([
-      Employee.find({ status: "active" }).select(
-        "fullName department designation joiningDate currentSalary updatedSalary incrementDate",
+      Employee.find().select(
+        "fullName department designation joiningDate lastWorkingDate status currentSalary updatedSalary incrementDate",
       ),
       Attendance.find({ date: { $gte: `${previous.key}-01`, $lte: `${previous.key}-31` } }),
       Salary.find({ year, month }),
@@ -45,13 +47,16 @@ export async function POST(request) {
     const problems = [];
 
     for (const employee of employees) {
+      const snapshot = serializeEmployee(employee);
+      if (!isEmployeeEligibleForPayrollMonth(snapshot, year, month)) continue;
+
       const calculated = calculateSalary({
         employee: {
-          id: String(employee._id),
-          joiningDate: employee.joiningDate || "",
-          currentSalary: employee.currentSalary,
-          updatedSalary: employee.updatedSalary,
-          incrementDate: employee.incrementDate || "",
+          id: snapshot.id,
+          joiningDate: snapshot.joiningDate,
+          currentSalary: snapshot.currentSalary,
+          updatedSalary: snapshot.updatedSalary,
+          incrementDate: snapshot.incrementDate || "",
         },
         year,
         month,
